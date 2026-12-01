@@ -38,6 +38,27 @@ std::string mars_sph = "+proj=longlat +a=3396190 +b=3396190 +no_defs";
 std::string mars_ell = "+proj=longlat +a=3396190 +b=3376200 +no_defs";
 std::string utm      = "+proj=utm +zone=32 +datum=WGS84 +units=m +no_defs";
 
+// A DEM CRS with a height axis on a dynamic datum, as in a lidar DSM, and its
+// 2D counterpart (EPSG:9755).
+std::string utm_g2139_3d = "PROJCRS[\"WGS 84 (G2139) / UTM zone 11N\","
+  "BASEGEOGCRS[\"WGS 84 (G2139)\",DYNAMIC[FRAMEEPOCH[2016]],"
+  "DATUM[\"World Geodetic System 1984 (G2139)\","
+  "ELLIPSOID[\"WGS 84\",6378137,298.257223563,LENGTHUNIT[\"metre\",1]]],"
+  "PRIMEM[\"Greenwich\",0,ANGLEUNIT[\"degree\",0.0174532925199433]],"
+  "ID[\"EPSG\",9754]],"
+  "CONVERSION[\"UTM zone 11N\",METHOD[\"Transverse Mercator\",ID[\"EPSG\",9807]],"
+  "PARAMETER[\"Latitude of natural origin\",0,"
+  "ANGLEUNIT[\"degree\",0.0174532925199433]],"
+  "PARAMETER[\"Longitude of natural origin\",-117,"
+  "ANGLEUNIT[\"degree\",0.0174532925199433]],"
+  "PARAMETER[\"Scale factor at natural origin\",0.9996,SCALEUNIT[\"unity\",1]],"
+  "PARAMETER[\"False easting\",500000,LENGTHUNIT[\"metre\",1]],"
+  "PARAMETER[\"False northing\",0,LENGTHUNIT[\"metre\",1]]],"
+  "CS[Cartesian,3],AXIS[\"(E)\",east,ORDER[1],LENGTHUNIT[\"metre\",1]],"
+  "AXIS[\"(N)\",north,ORDER[2],LENGTHUNIT[\"metre\",1]],"
+  "AXIS[\"ellipsoidal height (h)\",up,ORDER[3],LENGTHUNIT[\"metre\",1]]]";
+std::string utm_g2139_2d = "EPSG:9755";
+
 GeoReference make_georef(std::string const& srs) {
   OGRSpatialReference sr;
   if (sr.SetFromUserInput(srs.c_str()) != OGRERR_NONE)
@@ -75,6 +96,8 @@ TEST(GeoTransformDatum, SameDatum) {
   EXPECT_TRUE(same(wgs84, wgs84_ab));
   EXPECT_TRUE(same(wgs84, utm));
   EXPECT_TRUE(same(moon, moon2000));
+  EXPECT_TRUE(same("EPSG:4326", "EPSG:4979"));
+  EXPECT_TRUE(same(utm_g2139_3d, utm_g2139_2d));
 
   EXPECT_FALSE(same(wgs84, nad83));
   EXPECT_FALSE(same(wgs84, wgs72));
@@ -82,6 +105,7 @@ TEST(GeoTransformDatum, SameDatum) {
   EXPECT_FALSE(same(wgs84, moon));
   EXPECT_FALSE(same(mars_sph, mars_ell));
   EXPECT_FALSE(same(moon, mars_sph));
+  EXPECT_FALSE(same(utm_g2139_3d, nad83));
 }
 
 TEST(GeoTransformDatum, ThrowOnDifferentDatums) {

@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -572,8 +572,12 @@ bool vw::same_datum(vw::Datum const& a, vw::Datum const& b) {
   if (a.get_wkt() == b.get_wkt())
     return true;
 
-  OGRSpatialReference const& ra = a.ogr_datum();
-  OGRSpatialReference const& rb = b.ogr_datum();
+  // Compare the 2D forms, as a DEM CRS often has a height axis that has no
+  // bearing on the datum.
+  OGRSpatialReference ra = a.ogr_datum();
+  OGRSpatialReference rb = b.ogr_datum();
+  ra.DemoteTo2D(NULL);
+  rb.DemoteTo2D(NULL);
   const char* opts[] = {"IGNORE_DATA_AXIS_TO_SRS_AXIS_MAPPING=YES", NULL};
   if (ra.IsSameGeogCS(&rb, opts))
     return true;
