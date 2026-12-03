@@ -675,10 +675,27 @@ bool parseDatum(std::string const& wkt, vw::Datum & datum) {
   return true;
 }
 
+bool vw::parseGcpSigmaFrame(std::string const& line, std::string & frame) {
+
+  frame = "";
+  std::istringstream is(line);
+  std::string pound, key, val;
+  if (!(is >> pound >> key) || pound != "#" || key != "sigma_frame:")
+    return false;
+
+  if (!(is >> val) || (val != "xyz" && val != "neu"))
+    vw_throw(ArgumentErr() << "Invalid GCP file line: " << line
+             << "\nExpected '# sigma_frame: xyz' or '# sigma_frame: neu'.\n");
+
+  frame = val;
+  return true;
+}
+
 int vw::add_ground_control_points(vw::ControlNetwork& cnet,
                                   std::vector<std::string> const& gcp_files,
                                   vw::Datum const& datum,
-                                  bool skip_datum_check) {
+                                  bool skip_datum_check,
+                                  std::string * sigma_frame) {
 
   namespace fs = boost::filesystem;
 
@@ -701,6 +718,7 @@ int vw::add_ground_control_points(vw::ControlNetwork& cnet,
   std::vector<std::string>::const_iterator gcp_iter = gcp_files.begin();
   std::vector<std::string>::const_iterator gcp_end  = gcp_files.end();
   int num_gcp = 0;
+  std::string run_frame, run_frame_file; // the sigma frame set by the files, if any
   while (gcp_iter != gcp_end) {
 
     vw_out() << "Loading GCP file: " << *gcp_iter << std::endl;
@@ -740,6 +758,18 @@ int vw::add_ground_control_points(vw::ControlNetwork& cnet,
         }
         continue;
       }
+      // A line setting the frame of the GCP sigmas. All files that set it must agree.
+      std::string frame;
+      if (parseGcpSigmaFrame(line, frame)) {
+        if (!run_frame.empty() && frame != run_frame)
+          vw_throw(ArgumentErr() << "The GCP files " << run_frame_file << " and "
+                   << *gcp_iter << " set different sigma frames: " << run_frame
+                   << " and " << frame << ".\n");
+        run_frame = frame;
+        run_frame_file = *gcp_iter;
+        continue;
+      }
+
       count++;
 
       // Skip lines starting with comments
@@ -828,6 +858,9 @@ int vw::add_ground_control_points(vw::ControlNetwork& cnet,
 
     gcp_iter++;
   } // End file loop
+
+  if (sigma_frame != NULL)
+    *sigma_frame = run_frame;
 
   return num_gcp;
 }

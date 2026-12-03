@@ -18,6 +18,7 @@
 
 #include <gtest/gtest_VW.h>
 
+#include <fstream>
 #include <sstream>
 #include <vw/BundleAdjustment/ControlNetworkLoader.h>
 
@@ -61,4 +62,66 @@ TEST(GCPLoad, LoadingGCP) {
 
   vw::add_ground_control_points(cnet, gcp_files, datum);
   EXPECT_EQ(27, cnet.size());
+}
+
+// Write a small GCP file with the given header lines and two GCP lines.
+static void writeTestGcp(std::string const& file, std::string const& header) {
+  std::ofstream ofs(file.c_str());
+  ofs << header
+      << "0 34.592 -116.363 867.130 1 1 10 170lo.tif 2860.82 4706.84 1 1 "
+      << "171lo.tif 2960.33 7969.95 1 1\n"
+      << "1 34.617 -116.380 746.655 1 1 10 170lo.tif 1375.60 2233.06 1 1 "
+      << "171lo.tif 1473.17 5435.80 1 1\n";
+}
+
+// The '# sigma_frame:' header line sets the frame of the GCP sigmas. A file
+// without it is unspecified and is compatible with any other file.
+TEST(GCPLoad, SigmaFrame) {
+
+  std::string frame;
+  EXPECT_TRUE(vw::parseGcpSigmaFrame("# sigma_frame: neu", frame));
+  EXPECT_EQ("neu", frame);
+  EXPECT_TRUE(vw::parseGcpSigmaFrame("#  sigma_frame:  xyz ", frame));
+  EXPECT_EQ("xyz", frame);
+  EXPECT_FALSE(vw::parseGcpSigmaFrame("# id lat lon height", frame));
+  EXPECT_FALSE(vw::parseGcpSigmaFrame("0 34.5 -116.3 867.1 1 1 1", frame));
+  EXPECT_THROW(vw::parseGcpSigmaFrame("# sigma_frame: enu", frame), vw::ArgumentErr);
+  EXPECT_THROW(vw::parseGcpSigmaFrame("# sigma_frame:", frame), vw::ArgumentErr);
+
+  UnlinkName neu_file("sigma_frame_neu.gcp"), xyz_file("sigma_frame_xyz.gcp"),
+    plain_file("sigma_frame_plain.gcp");
+  // The sigma frame line may come before or after the WKT line
+  writeTestGcp(neu_file, "# WKT: GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\","
+               "6378137,298.257223563]],PRIMEM[\"Greenwich\",0],"
+               "UNIT[\"degree\",0.0174532925199433]]\n# sigma_frame: neu\n");
+  writeTestGcp(xyz_file, "# sigma_frame: xyz\n# id lat lon height sigmas\n");
+  writeTestGcp(plain_file, "# id lat lon height sigmas\n");
+
+  vw::Datum datum("WGS84");
+  auto load = [&](std::vector<std::string> const& files, std::string & out_frame) {
+    ControlNetwork cnet("testing");
+    cnet.add_image_name("170lo.tif");
+    cnet.add_image_name("171lo.tif");
+    int num = vw::add_ground_control_points(cnet, files, datum, false, &out_frame);
+    EXPECT_EQ(num, (int)cnet.size());
+    // The sigmas are kept as in the file, whatever the frame
+    EXPECT_EQ(Vector3(1, 1, 10), cnet[0].sigma());
+    return num;
+  };
+
+  EXPECT_EQ(2, load({neu_file}, frame));
+  EXPECT_EQ("neu", frame);
+  EXPECT_EQ(2, load({xyz_file}, frame));
+  EXPECT_EQ("xyz", frame);
+  EXPECT_EQ(2, load({plain_file}, frame));
+  EXPECT_EQ("", frame);
+  EXPECT_EQ(4, load({plain_file, neu_file}, frame));
+  EXPECT_EQ("neu", frame);
+  EXPECT_THROW(load({neu_file, xyz_file}, frame), vw::ArgumentErr);
+
+  // The output argument is optional
+  ControlNetwork cnet("testing");
+  cnet.add_image_name("170lo.tif");
+  cnet.add_image_name("171lo.tif");
+  EXPECT_EQ(2, vw::add_ground_control_points(cnet, {neu_file}, datum));
 }

@@ -71,11 +71,18 @@ namespace vw {
   /// GCP is a line in the file, containing the point
   /// id, 3D point (as lat,lon,height_above_datum), its sigmas, then,
   /// for each image, the image file name, pixel measurements, and their sigmas.
-  /// Return the number of added control points.
+  /// Return the number of added control points. A '# sigma_frame: neu' (or
+  /// 'xyz') comment line sets the frame of the GCP sigmas. If sigma_frame is
+  /// not null, it receives that frame, or an empty string if no file sets it.
   int add_ground_control_points(ControlNetwork& cnet,
                                  std::vector<std::string> const& gcp_files,
                                  vw::Datum const& datum,
-                                 bool skip_datum_check = false);
+                                 bool skip_datum_check = false,
+                                 std::string * sigma_frame = NULL);
+
+  /// Parse a GCP file comment line of the form '# sigma_frame: <value>'. Return
+  /// false if the line is not of this form. Throw if the value is not 'xyz' or 'neu'.
+  bool parseGcpSigmaFrame(std::string const& line, std::string & frame);
 
   // Randomly thin the triangulated (tie) points and the ground control points
   // (GCP) of a control network down to at most the given counts, by flagging
