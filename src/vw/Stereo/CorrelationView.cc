@@ -281,6 +281,10 @@ namespace vw {
                  << "does not contain the current tile.");
     }
     
+    if (m_search_region.fully_empty()) {
+       vw_throw(ArgumentErr() << "The provided search region is fully empty.");
+    }
+
     time_t start, end;
     if (m_corr_timeout){
       std::time (&start);
