@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -915,6 +915,17 @@ ProjContext::ProjContext(ProjContext const& other):
 
 // Assignment operator
 ProjContext & ProjContext::operator=(ProjContext const& other) {
+  if (this == &other)
+    return *this;
+
+  // Free the current transforms before recreating them
+  if (m_init) {
+    OGRCoordinateTransformation::DestroyCT(m_lonlat_to_proj);
+    OGRCoordinateTransformation::DestroyCT(m_proj_to_lonlat);
+    m_lonlat_to_proj = NULL;
+    m_proj_to_lonlat = NULL;
+  }
+
   m_lonlat_crs = other.m_lonlat_crs;
   m_proj_crs = other.m_proj_crs; 
   m_init = other.m_init;
