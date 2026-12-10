@@ -26,6 +26,8 @@
 #include <vw/FileIO/DiskImageIO.h>
 #include <vw/Image/Manipulation.h>
 
+#include <gdal_priv.h>
+
 using namespace vw;
 using namespace vw::test;
 
@@ -339,6 +341,61 @@ TEST(GeoReference, IOLoop) {
                                    test_georeference, GdalWriteOptions()),
                  NoImplErr);
   }
+}
+
+// A pixel-is-point GeoTIFF made directly with GDAL, as for Copernicus: 1 arcsec
+// pixels with centers at whole arcseconds. VW must put a pixel center where GDAL
+// does, and writing the georeference back must keep the GDAL geotransform.
+TEST(GeoReference, PixelIsPoint) {
+  GDALAllRegister();
+  double d = 1.0 / 3600.0;
+  int n = 21;
+  // The GDAL geotransform origin is the upper-left corner of the upper-left pixel
+  double gt[6] = {-117.0 - 10.5 * d, d, 0.0, 34.0 + 10.5 * d, 0.0, -d};
+  UnlinkName in_file("pixel_is_point_in.tif");
+  {
+    GDALDriver * driver = GetGDALDriverManager()->GetDriverByName("GTiff");
+    ASSERT_TRUE(driver != NULL);
+    GDALDataset * ds = driver->Create(in_file.c_str(), n, n, 1, GDT_Float32, NULL);
+    ASSERT_TRUE(ds != NULL);
+    ds->SetGeoTransform(gt);
+    OGRSpatialReference srs;
+    srs.SetWellKnownGeogCS("WGS84");
+    char * wkt = NULL;
+    srs.exportToWkt(&wkt);
+    ds->SetProjection(wkt);
+    CPLFree(wkt);
+    ds->SetMetadataItem("AREA_OR_POINT", "Point");
+    GDALClose(ds);
+  }
+
+  // Read with VW. Pixel (10, 10) has its center at (-117, 34).
+  GeoReference georef;
+  ASSERT_TRUE(read_georeference(georef, in_file));
+  EXPECT_EQ(georef.pixel_interpretation(), GeoReference::PixelAsPoint);
+  Vector2 ll = georef.pixel_to_lonlat(Vector2(10, 10));
+  EXPECT_NEAR(ll[0], -117.0, 1e-9);
+  EXPECT_NEAR(ll[1], 34.0, 1e-9);
+
+  // Write with VW and read the result with GDAL
+  UnlinkName out_file("pixel_is_point_out.tif");
+  ImageView<float> img(n, n);
+  ASSERT_NO_THROW(write_gdal_image(out_file, img, georef, GdalWriteOptions()));
+  GDALDataset * ds = (GDALDataset*)GDALOpen(out_file.c_str(), GA_ReadOnly);
+  ASSERT_TRUE(ds != NULL);
+  double out_gt[6];
+  ASSERT_EQ(ds->GetGeoTransform(out_gt), CE_None);
+  const char * aop = ds->GetMetadataItem("AREA_OR_POINT");
+  std::string aop_str = (aop != NULL) ? aop : "";
+  GDALClose(ds);
+  EXPECT_EQ(aop_str, "Point");
+  for (int i = 0; i < 6; i++)
+    EXPECT_NEAR(out_gt[i], gt[i], 1e-12);
+
+  // And VW reads its own output the same way
+  GeoReference georef2;
+  ASSERT_TRUE(read_georeference(georef2, out_file));
+  EXPECT_MATRIX_NEAR(georef2.transform(), georef.transform(), 1e-12);
 }
 
 TEST(GeoReference, BoundingBoxNoProj) {

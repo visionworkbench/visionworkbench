@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2025, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -77,8 +77,6 @@ namespace vw {
         }
       }
 
-      georef.set_transform(transform);
-
       // Determine the pixel interpretation for the image.  See the
       // comments in GeoReference for more information.  If nothing is
       // encoded in the file, the default is to assume PixelAsArea.
@@ -93,6 +91,16 @@ namespace vw {
               georef.set_pixel_interpretation(GeoReference::PixelAsPoint);
         }
       }
+
+      // The GDAL geotransform origin is always the corner of the upper-left
+      // pixel, also for a pixel-is-point file. With PixelAsPoint the VW transform
+      // origin is that pixel's center, so move it there.
+      if (georef.pixel_interpretation() == GeoReference::PixelAsPoint) {
+        transform(0,2) += 0.5 * (transform(0,0) + transform(0,1));
+        transform(1,2) += 0.5 * (transform(1,0) + transform(1,1));
+      }
+
+      georef.set_transform(transform);
     } else {
       return false;
     }
@@ -149,10 +157,14 @@ namespace vw {
       vw_throw(LogicErr() << "GeoReferenceHelperGDAL: Could not write georeference. "
                << "No file has been opened.");
 
-    // Store the transform matrix
-    double geo_transform[6] = { georef.transform()(0,2), georef.transform()(0,0),
-                                georef.transform()(0,1), georef.transform()(1,2),
-                                georef.transform()(1,0), georef.transform()(1,1) };
+    // Store the transform matrix. The GDAL geotransform origin is the corner of
+    // the upper-left pixel, while with PixelAsPoint the VW origin is its center.
+    Matrix3x3 T = georef.transform();
+    if (georef.pixel_interpretation() == GeoReference::PixelAsPoint) {
+      T(0,2) -= 0.5 * (T(0,0) + T(0,1));
+      T(1,2) -= 0.5 * (T(1,0) + T(1,1));
+    }
+    double geo_transform[6] = { T(0,2), T(0,0), T(0,1), T(1,2), T(1,0), T(1,1) };
     dataset->SetGeoTransform(geo_transform);
 
     // This is a little ridiculous, but GDAL can't write geotiffs
