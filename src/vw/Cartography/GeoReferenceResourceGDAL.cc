@@ -16,23 +16,25 @@
 // __END_LICENSE__
 
 
+#include <vw/Cartography/GeoReferenceResourceGDAL.h>
+#include <vw/Cartography/GeoReference.h>
+#include <vw/FileIO/DiskImageResourceGDAL.h>
 #include <vw/Math/Matrix.h>
 #include <vw/Core/Exception.h>
 #include <vw/Core/Log.h>
 #include <vw/Core/Thread.h>
-#include <vw/Cartography/GeoReferenceResourceGDAL.h>
-#include <vw/FileIO/DiskImageResourceGDAL.h>
-#include <vw/Cartography/GeoReference.h>
 
-// TODO(oalexan1): Can probably trim down these headers
-#include "gdal.h"
-#include "gdal_priv.h"
-#include "cpl_string.h"
-#include "ogr_spatialref.h"
-#include "ogr_api.h"
-
-// For boost::split
+#include <gdal_priv.h>
+#include <cpl_string.h>
+#include <ogr_spatialref.h>
 #include <boost/algorithm/string.hpp>
+#include <boost/shared_ptr.hpp>
+
+#include <exception>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
 
 namespace vw {
 
