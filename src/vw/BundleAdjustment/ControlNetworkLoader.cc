@@ -45,7 +45,6 @@ namespace {
   typedef std::map<std::pair<int, int>, std::vector<IndMatch>> PairWiseMatches;
 
   // Map from TrackID -> (ImageID -> FeatureID)
-  // This replaces VwOpenMVG::tracks::STLMAPTracks
   typedef std::map<int, std::map<int, int>> TrackMap;
 }
 
@@ -280,15 +279,15 @@ typedef std::pair<std::vector<vw::InterestPoint>, std::vector<vw::InterestPoint>
 typedef std::map<std::pair<int, int>, MATCH_PAIR> MATCH_MAP;
 typedef std::tuple<double, double, double> ipTriplet; // (ip.x, ip.y, ip.scale)
 
-// Convert the matches to the MVG format, so their track-building code can be used.
-void matchesToMvg(MATCH_MAP const& match_map,
-                  std::vector<std::map<ipTriplet, int>> const& keypoint_map,
-                  std::vector<std::vector<ipTriplet>> const& keypoint_vec,
-                  std::map<std::pair<int, int>, std::string> const& match_files,
-                  PairWiseMatches& mvg_match_map) {
+// Convert the matches to feature index pairs, for building tracks.
+void matchesToPairwise(MATCH_MAP const& match_map,
+                       std::vector<std::map<ipTriplet, int>> const& keypoint_map,
+                       std::vector<std::vector<ipTriplet>> const& keypoint_vec,
+                       std::map<std::pair<int, int>, std::string> const& match_files,
+                       PairWiseMatches& pairwise_matches) {
 
   // Wipe the output
-  mvg_match_map.clear();
+  pairwise_matches.clear();
 
   for (auto it = match_map.begin(); it != match_map.end(); it++) {
     std::pair<int, int> const& cid_pair = it->first;     // alias
@@ -312,7 +311,7 @@ void matchesToMvg(MATCH_MAP const& match_map,
     MATCH_PAIR const& match_pair = it->second;  // alias
     std::vector<vw::InterestPoint> const& left_ip_vec = match_pair.first;
     std::vector<vw::InterestPoint> const& right_ip_vec = match_pair.second;
-    std::vector<IndMatch> mvg_matches;
+    std::vector<IndMatch> pair_matches;
     for (size_t ip_it = 0; ip_it < left_ip_vec.size(); ip_it++) {
       auto dist_left_ip  = ipTriplet(left_ip_vec[ip_it].x, left_ip_vec[ip_it].y,
                                       left_ip_vec[ip_it].scale);
@@ -321,35 +320,35 @@ void matchesToMvg(MATCH_MAP const& match_map,
 
       auto left_it = keypoint_map[left_cid].find(dist_left_ip);
       if (left_it == keypoint_map[left_cid].end())
-        vw::vw_throw(ArgumentErr() << "Bookkeeping error in matchesToMvg().\n");
+        vw::vw_throw(ArgumentErr() << "Bookkeeping error in matchesToPairwise().\n");
       auto right_it = keypoint_map[right_cid].find(dist_right_ip);
       if (right_it == keypoint_map[right_cid].end())
-        vw::vw_throw(ArgumentErr() << "Bookkeeping error in matchesToMvg().\n");
+        vw::vw_throw(ArgumentErr() << "Bookkeeping error in matchesToPairwise().\n");
       int left_fid = left_it->second;
       int right_fid = right_it->second;
 
       if (!swap)
-        mvg_matches.push_back(IndMatch(left_fid, right_fid));
+        pair_matches.push_back(IndMatch(left_fid, right_fid));
       else
-        mvg_matches.push_back(IndMatch(right_fid, left_fid));
+        pair_matches.push_back(IndMatch(right_fid, left_fid));
     }
 
-    // Append to vector mvg_match_map[out_pair] the vector mvg_matches.
+    // Append to vector pairwise_matches[out_pair] the vector pair_matches.
     // As such, can have both left-to-right and right-to-left matches.
-    mvg_match_map[out_pair].insert(mvg_match_map[out_pair].end(),
-                                   mvg_matches.begin(), mvg_matches.end());
+    pairwise_matches[out_pair].insert(pairwise_matches[out_pair].end(),
+                                      pair_matches.begin(), pair_matches.end());
   }
 
 }
 
-// Build tracks from pairwise matches. This logic was shown to be superior to the 
-// OpenMVG :TracksBuilder. It can merge pairs (i, k), (j, k) into (i, j, k), which
-// that one could not. It produces more long tracks in general.
-// The terminology is as follows. Each track has the form: 
+// Build tracks from pairwise matches, greedily. A match grows an existing track
+// or starts a new one. It never merges two tracks, and never adds a second
+// feature from an image already in the track, so no track is ever discarded.
+// The terminology is as follows. Each track has the form:
 //  {TrackIndex => {(imageIndex, featureIndex), ..., (imageIndex, featureIndex)}
 // Below, pid is the track id, cid is camera index, fid is feature index.
-void buildTracks(PairWiseMatches const& mvg_match_map,
-                   TrackMap & pid_cid_fid) {
+void buildTracks(PairWiseMatches const& pairwise_matches,
+                 TrackMap & pid_cid_fid) {
 
   // Wipe the output
   pid_cid_fid.clear();
@@ -357,16 +356,16 @@ void buildTracks(PairWiseMatches const& mvg_match_map,
   // This alternative bookkeeping helps lookup a track based on cid.
   std::map<int, std::map<int, int>> cid_fid_pid;
 
-  // In mvg_match_map we have cid pairs as keys. For each such pair, we have fid pairs.
-  for (auto it = mvg_match_map.begin(); it != mvg_match_map.end(); it++) {
+  // In pairwise_matches we have cid pairs as keys. For each such pair, we have fid pairs.
+  for (auto it = pairwise_matches.begin(); it != pairwise_matches.end(); it++) {
     std::pair<int, int> const& cid_pair = it->first;     // alias
-    std::vector<IndMatch> const& mvg_matches = it->second;
+    std::vector<IndMatch> const& pair_matches = it->second;
 
     int left_cid = cid_pair.first;
     int right_cid = cid_pair.second;
-    for (size_t ip_it = 0; ip_it < mvg_matches.size(); ip_it++) {
-      int left_fid = mvg_matches[ip_it].m_left;
-      int right_fid = mvg_matches[ip_it].m_right;
+    for (size_t ip_it = 0; ip_it < pair_matches.size(); ip_it++) {
+      int left_fid = pair_matches[ip_it].m_left;
+      int right_fid = pair_matches[ip_it].m_right;
 
       // See if the left feature is already in a track
       auto left_cid_it = cid_fid_pid.find(left_cid);
@@ -395,16 +394,21 @@ void buildTracks(PairWiseMatches const& mvg_match_map,
         continue;
 
       // If the left feature is in a track, but the right one is not, add it to
-      // the left feature track.
+      // the left feature track, unless that track already has a feature in the
+      // right image. This match then disagrees with the track, so skip it.
       if (left_pid >= 0 && right_pid < 0) {
+        if (pid_cid_fid[left_pid].count(right_cid) > 0)
+          continue;
         cid_fid_pid[right_cid][right_fid] = left_pid;
         pid_cid_fid[left_pid][right_cid] = right_fid;
         continue;
       }
 
       // If the right feature is in a track, but the left one is not, add it to
-      // the right feature track.
+      // the right feature track, with the same check as above.
       if (left_pid < 0 && right_pid >= 0) {
+        if (pid_cid_fid[right_pid].count(left_cid) > 0)
+          continue;
         cid_fid_pid[left_cid][left_fid] = right_pid;
         pid_cid_fid[right_pid][left_cid] = left_fid;
         continue;
@@ -427,7 +431,7 @@ void buildTracks(PairWiseMatches const& mvg_match_map,
 // Create tracks and a cnet from matches. Return false if the cnet is empty.
 bool matchMapToCnet(std::vector<std::string> const& image_files,
                     std::vector<std::vector<ipTriplet>> const& keypoint_vec,
-                    PairWiseMatches const& mvg_match_map,
+                    PairWiseMatches const& pairwise_matches,
                     vw::ControlNetwork& cnet) {
 
   // Wipe fully the network. This does not allow passing a name to it, but that
@@ -443,7 +447,7 @@ bool matchMapToCnet(std::vector<std::string> const& image_files,
   // C in image K, then (A, B, C) belong together in a track, and will have a
   // single triangulated xyz. Build such tracks.
   TrackMap pid_cid_fid;
-  buildTracks(mvg_match_map, pid_cid_fid);
+  buildTracks(pairwise_matches, pid_cid_fid);
 
   if (pid_cid_fid.empty())
     return false;
@@ -625,21 +629,22 @@ bool vw::build_control_network(bool triangulate_control_points,
     }
   }
 
-  // Convert the matches to the MVG format, so their track-building code can be used.
-  PairWiseMatches mvg_match_map;
-  matchesToMvg(match_map, keypoint_map, keypoint_vec, match_files, mvg_match_map);
+  // Convert the matches to feature index pairs, for building tracks
+  PairWiseMatches pairwise_matches;
+  matchesToPairwise(match_map, keypoint_map, keypoint_vec, match_files,
+                    pairwise_matches);
 
   // Deallocate data that is not needed anymore
   match_map = MATCH_MAP();
   keypoint_map = std::vector<std::map<ipTriplet, int>>();
 
-  // Build the tracks and the control network using MVG
-  bool ans = matchMapToCnet(image_files, keypoint_vec, mvg_match_map, cnet);
+  // Build the tracks and the control network
+  bool ans = matchMapToCnet(image_files, keypoint_vec, pairwise_matches, cnet);
   if (!ans)
    return false;
 
   // Wipe this, no longer needed
-  mvg_match_map.clear();
+  pairwise_matches.clear();
 
   watch.stop();
   vw_out() << "Building the control network took " << watch.elapsed_seconds()
