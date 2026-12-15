@@ -36,14 +36,6 @@ set(PACKAGE_TARNAME "${PACKAGE_NAME}")
 # Main website associated with the software package
 set(PACKAGE_URL "https://github.com/NeoGeographyToolkit/StereoPipeline")
 
-# Fetch the Git hash and store in VW_COMMIT_ID
-execute_process(
-  COMMAND git log -1 --format=%h
-  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-  OUTPUT_VARIABLE VW_COMMIT_ID
-  OUTPUT_STRIP_TRAILING_WHITESPACE
-)
-
 # Set the install path if not specified by the user.
 if (CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
   set (CMAKE_INSTALL_PREFIX "${CMAKE_SOURCE_DIR}/install" CACHE PATH "default install path" FORCE ) 
