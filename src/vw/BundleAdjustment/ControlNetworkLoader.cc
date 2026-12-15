@@ -16,6 +16,7 @@
 // __END_LICENSE__
 
 #include <vw/BundleAdjustment/ControlNetworkLoader.h>
+#include <vw/BundleAdjustment/Tracks.h>
 #include <vw/Cartography/BathyStereoModel.h>
 #include <vw/Stereo/StereoModel.h>
 #include <vw/InterestPoint/MatcherIO.h>
@@ -32,21 +33,6 @@
 
 using namespace vw;
 namespace fs = boost::filesystem;
-
-namespace {
-  // Simple structure to hold a pair of feature indices
-  struct IndMatch {
-    int m_left;
-    int m_right;
-    IndMatch(int i=0, int j=0) : m_left(i), m_right(j) {}
-  };
-
-  // Map from (cid1, cid2) -> vector of matches
-  typedef std::map<std::pair<int, int>, std::vector<IndMatch>> PairWiseMatches;
-
-  // Map from TrackID -> (ImageID -> FeatureID)
-  typedef std::map<int, std::map<int, int>> TrackMap;
-}
 
 const int MAX_TRI_FAILURE_WARNINGS = 100;
 
@@ -347,8 +333,8 @@ void matchesToPairwise(MATCH_MAP const& match_map,
 // The terminology is as follows. Each track has the form:
 //  {TrackIndex => {(imageIndex, featureIndex), ..., (imageIndex, featureIndex)}
 // Below, pid is the track id, cid is camera index, fid is feature index.
-void buildTracks(PairWiseMatches const& pairwise_matches,
-                 TrackMap & pid_cid_fid) {
+void vw::buildTracks(PairWiseMatches const& pairwise_matches,
+                     TrackMap & pid_cid_fid) {
 
   // Wipe the output
   pid_cid_fid.clear();
