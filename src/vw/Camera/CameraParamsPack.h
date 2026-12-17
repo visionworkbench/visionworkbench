@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2025, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -27,6 +27,8 @@
 
 namespace vw {
 
+class OpticalBarModel;
+
 // Pack a pinhole or optical bar model's rotation and camera center into a vector
 template <class CAM>
 void camera_to_vector(CAM const& P, vw::Vector<double> & C) {
@@ -51,6 +53,11 @@ void vector_to_camera(CAM & P, vw::Vector<double> const& C) {
   P.set_camera_center(ctr);
   P.set_camera_pose(rotation);
 }
+
+// Pack a vector into an optical bar model. With velocity modeling, the final
+// pose and the velocity get the same rotation change as the initial pose, so
+// the camera moves rigidly. This overload takes precedence over the template.
+void vector_to_camera(vw::OpticalBarModel & P, vw::Vector<double> const& C);
 
 // Unpack a vector into a rotation + translation + scale
 void vector_to_transform(vw::Vector<double> const & C,

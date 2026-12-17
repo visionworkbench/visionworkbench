@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2025, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -22,8 +22,30 @@
 ///
 
 #include <vw/Camera/CameraParamsPack.h>
+#include <vw/Camera/OpticalBarModel.h>
 
 namespace vw {
+
+// Pack a vector into an optical bar model. With velocity modeling, the final
+// pose and the velocity get the same rotation change as the initial pose.
+void vector_to_camera(vw::OpticalBarModel & P, vw::Vector<double> const& C) {
+
+  if (C.size() != 6)
+    vw::vw_throw(vw::LogicErr() << "Expecting a vector of size 6.\n");
+
+  vw::Vector3 ctr = subvector(C, 0, 3);
+  vw::Quat rotation = vw::axis_angle_to_quaternion(subvector(C, 3, 3));
+
+  if (P.get_have_velocity_vec()) {
+    vw::Quat delta = rotation * inverse(P.camera_pose());
+    vw::Quat final_pose = vw::axis_angle_to_quaternion(P.get_final_pose());
+    P.set_final_pose((delta * final_pose).axis_angle());
+    P.set_velocity(delta.rotation_matrix() * P.get_velocity());
+  }
+
+  P.set_camera_center(ctr);
+  P.set_camera_pose(rotation);
+}
 
 // Unpack a vector into a rotation + translation + scale
 void vector_to_transform(vw::Vector<double> const & C,
