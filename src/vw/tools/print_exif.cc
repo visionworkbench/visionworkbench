@@ -20,16 +20,19 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <string>
 
 using namespace vw;
 
 
 int main(int argc, char** argv) {
 
-  if (argc != 2) {
-    std::cout << "Usage: " << argv[0] << " <filename>.\n\n";
-    std::cout << "Prints ouf the basic metadata in a TIFF or JPEG file with EXIF information.\n";
-    exit(0);
+  bool help = (argc == 2 && (std::string(argv[1]) == "-h" ||
+                              std::string(argv[1]) == "--help"));
+  if (argc != 2 || help) {
+    std::cout << "Usage: " << argv[0] << " <filename>\n\n";
+    std::cout << "Prints out the basic metadata in a TIFF or JPEG file with EXIF information.\n";
+    return help ? 0 : 1;
   }
 
   try {
@@ -58,6 +61,10 @@ int main(int argc, char** argv) {
 
   } catch (const ExifErr& e) {
     std::cout << "An EXIF error occurred: " << e.what() << "\n";
+    return 1;
+  } catch (const std::exception& e) {
+    std::cout << "Error: " << e.what() << "\n";
+    return 1;
   }
 
   return 0;
