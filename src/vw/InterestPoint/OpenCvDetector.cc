@@ -43,6 +43,14 @@
 #include <opencv2/xfeatures2d.hpp>
 #include <vw/Image/Manipulation.h>
 
+// OpenCV 5 has BRISK, KAZE, and AKAZE in the xfeatures2d contrib module, with
+// the same interface. OpenCV 4 has them in features2d.
+#if CV_VERSION_MAJOR >= 5
+namespace cv_extra = cv::xfeatures2d;
+#else
+namespace cv_extra = cv;
+#endif
+
 namespace vw {
 
 void get_opencv_wrapper(vw::ImageViewRef<float> const& input_image,
@@ -163,17 +171,17 @@ OpenCvInterestPointDetector::init_detector(OpenCvIpDetectorType detector_type,
     // detection threshold, not a maximum point count. The OpenCV default of 30
     // is used; a much lower threshold floods low-contrast imagery with keypoints
     // and makes matching very slow.
-    return cv::BRISK::create(30, 3, 1.0f);
+    return cv_extra::BRISK::create(30, 3, 1.0f);
   case OPENCV_IP_DETECTOR_TYPE_AKAZE:
     // AKAZE uses nonlinear diffusion, which respects image edges rather than
     // Gaussian-blurring across them. That tends to help low-contrast imagery.
     // Default descriptor is the binary MLDB. The threshold is lowered from the
     // default 0.001 so more keypoints survive on faint terrain.
-    return cv::AKAZE::create(cv::AKAZE::DESCRIPTOR_MLDB, 0, 3, 0.0001f);
+    return cv_extra::AKAZE::create(cv_extra::AKAZE::DESCRIPTOR_MLDB, 0, 3, 0.0001f);
   case OPENCV_IP_DETECTOR_TYPE_KAZE:
     // KAZE is the float-descriptor, nonlinear-diffusion predecessor of AKAZE.
     // Threshold lowered from the default 0.001 for the same low-contrast reason.
-    return cv::KAZE::create(false, false, 0.0001f);
+    return cv_extra::KAZE::create(false, false, 0.0001f);
   case OPENCV_IP_DETECTOR_TYPE_ORB:
     if (max_points > 0)
       return cv::ORB::create(max_points);
