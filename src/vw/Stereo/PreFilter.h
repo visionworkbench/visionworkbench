@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -45,9 +45,7 @@ namespace vw {
     }
   };
 
-  // TODO(oalexan1): This filter does not handle invalid (masked) pixels.
-  // For PixelMask inputs, invalid pixels corrupt the convolution result
-  // instead of being skipped. Needs mask-aware weighted filtering.
+  // This filter does not handle invalid pixels. See prefilter_image_masked().
   struct LaplacianOfGaussian : public PreFilterBase<LaplacianOfGaussian> {
     float kernel_width;
     LaplacianOfGaussian(float size) : kernel_width(size) {}
@@ -59,9 +57,7 @@ namespace vw {
     }
   };
 
-  // TODO(oalexan1): This filter does not handle invalid (masked) pixels.
-  // For PixelMask inputs, invalid pixels corrupt the convolution result
-  // instead of being skipped. Needs mask-aware weighted filtering.
+  // This filter does not handle invalid pixels. See prefilter_image_masked().
   struct SubtractedMean : public PreFilterBase<SubtractedMean> {
     float kernel_width;
     SubtractedMean(float size) : kernel_width(size) {}
@@ -94,6 +90,16 @@ prefilter_image(ImageViewBase<ImageT> const& image,
   return prefilter.filter(image);
 }
 
+
+/// Apply the selected prefilter, using only the pixels where the mask is
+/// nonzero. Invalid pixels do not enter the smoothing, and are set to 0 in the
+/// output, so no false edge appears at the boundary of valid data. Where all
+/// pixels are valid, the result equals that of prefilter_image().
+ImageView<PixelGray<float>>
+prefilter_image_masked(ImageView<PixelGray<float>> const& image,
+                       ImageView<uint8> const& mask,
+                       PrefilterModeType prefilter_mode,
+                       float prefilter_width);
 
 } // end namespace vw
 
