@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -190,6 +190,12 @@ namespace vw {
     //   extended pixels as valid.
     //   Currently this mainly affects the SGM algorithm which needs
     //   to know not to solve for those pixels.
+    // Keep the masks over the full regions, for the prefilter
+    std::vector<ImageView<uint8>> left_full_mask(max_pyramid_levels + 1);
+    std::vector<ImageView<uint8>> right_full_mask(max_pyramid_levels + 1);
+    left_full_mask [0] = left_mask_pyramid [0];
+    right_full_mask[0] = right_mask_pyramid[0];
+
     BBox2i right_mask = bbox + m_search_region.min();
     right_mask.max() += m_search_region.size();
     left_mask_pyramid [0] = crop(edge_extend(m_left_mask, ZeroEdgeExtension()), bbox);
@@ -213,6 +219,8 @@ namespace vw {
                                                                       kernel, kernel),2);
       left_mask_pyramid [i] = subsample_mask_by_two(left_mask_pyramid [i-1]);
       right_mask_pyramid[i] = subsample_mask_by_two(right_mask_pyramid[i-1]);
+      left_full_mask    [i] = subsample_mask_by_two(left_full_mask    [i-1]);
+      right_full_mask   [i] = subsample_mask_by_two(right_full_mask   [i-1]);
     
       vw_out(DebugMessage, "stereo") << "--- Created pyramid level " << i << std::endl;    
       vw_out(DebugMessage, "stereo") << "Left  pyramid size = "
@@ -227,11 +235,13 @@ namespace vw {
                                      << (m_search_region.size() / (1 << i)) << std::endl;
     }
 
-    // Apply the prefilter to each pyramid level
-    // TODO(oalexan1): Use a PixelMask rather handling the image and its mask separately!
+    // Apply the prefilter to each pyramid level. Use only valid pixels, so the
+    // mean fill of no-data does not make a false edge at the data boundary.
     for (int32 i = 0; i <= max_pyramid_levels; i++) {
-      left_pyramid [i] = prefilter_image(left_pyramid [i], m_prefilter_mode, m_prefilter_width);
-      right_pyramid[i] = prefilter_image(right_pyramid[i], m_prefilter_mode, m_prefilter_width);
+      left_pyramid [i] = prefilter_image_masked(left_pyramid [i], left_full_mask [i],
+                                                m_prefilter_mode, m_prefilter_width);
+      right_pyramid[i] = prefilter_image_masked(right_pyramid[i], right_full_mask[i],
+                                                m_prefilter_mode, m_prefilter_width);
     }
     
     return true;
