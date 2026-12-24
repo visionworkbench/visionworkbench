@@ -65,13 +65,6 @@ void set_srs_string(std::string srs_string, bool have_user_datum,
   if (srs_string == "")
     srs_string = "+proj=longlat";
 
-  // The user datum can be appended only to a proj4 string. Appending it to an
-  // EPSG code or WKT makes GDAL parse a coordinate operation, not a CRS.
-  boost::algorithm::trim(srs_string);
-  bool is_proj4 = (!srs_string.empty() && srs_string[0] == '+');
-  if (have_user_datum && is_proj4)
-    srs_string += " " + user_datum.proj4_str();
-
   OGRSpatialReference gdal_spatial_ref;
   if (gdal_spatial_ref.SetFromUserInput(srs_string.c_str()) != OGRERR_NONE)
     vw::vw_throw(vw::ArgumentErr() << "Failed to parse: \"" << srs_string << "\".");
@@ -87,8 +80,8 @@ void set_srs_string(std::string srs_string, bool have_user_datum,
                  << srs_string << "\".");
   georef.set_wkt(wkt);
 
-  // For an EPSG code or WKT, the user datum replaces the one it has
-  if (have_user_datum && !is_proj4)
+  // The user datum replaces the one in the srs string, for any input form
+  if (have_user_datum)
     georef.set_datum(user_datum);
 }
 
