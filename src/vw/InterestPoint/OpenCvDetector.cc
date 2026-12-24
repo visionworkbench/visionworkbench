@@ -123,7 +123,6 @@ void copy_opencv_descriptor_matrix(InterestPointList & ip_list,
     // The workaround is to convert each element to a float here, and then convert back to
     //   the correct type when matching is performed.
 
-    // TODO: Make sure all descriptor types work here!
     iter->descriptor.set_size(descriptor_length);
     switch (detector_type) {
       case OPENCV_IP_DETECTOR_TYPE_BRISK:
@@ -142,7 +141,7 @@ void copy_opencv_descriptor_matrix(InterestPointList & ip_list,
       case OPENCV_IP_DETECTOR_TYPE_KAZE: // float descriptor, like SURF
         for (size_t d=0; d<descriptor_length; ++d)
           iter->descriptor[d]
-            = cvDescriptors.at<float>(ip_index, d); // TODO: May be incorrect!
+            = cvDescriptors.at<float>(ip_index, d);
         break;
       default: vw_throw(ArgumentErr() << "Unrecognized OpenCV detector type!\n");
     };
