@@ -27,6 +27,7 @@
 #include <vw/Image/Transform.h>
 #include <vw/Image/MaskViews.h>
 #include <vw/Image/Statistics.h>
+#include <vw/Image/Filter.h>
 #include <vw/FileIO/DiskImageResource.h>
 #include <vw/FileIO/DiskImageResourceJPEG.h>
 #include <vw/FileIO/DiskImageResourcePNG.h>
@@ -46,6 +47,7 @@
 #include <boost/smart_ptr/shared_ptr.hpp>
 #include <boost/program_options.hpp>
 
+#include <cmath>
 #include <fstream>
 
 namespace fs = boost::filesystem;
@@ -88,6 +90,7 @@ struct Options: GdalWriteOptions {
     north(0), south(0),
     east(0), west(0),
     multiband(false),
+    user_scale(false),
     help(false),
     normalize(false),
     manual(false),
@@ -113,6 +116,7 @@ struct Options: GdalWriteOptions {
   std::string mode; // Quadtree type
 
   bool multiband;
+  bool user_scale; // --pixel-scale or --pixel-offset was set
   bool help;
   bool normalize;
   bool manual;
@@ -214,27 +218,131 @@ int32 compute_resolution(const std::string& p, const GeoTransform& t,
            "quadtree type.");
 }
 
+// The nodata value is --nodata if set, else the one in the file, if any.
+bool get_nodata(DiskImageResource const& file, Options const& opt,
+                float & nodata) {
+  if (opt.nodata_set) {
+    nodata = opt.nodata;
+    return true;
+  }
+  if (file.has_nodata_read()) {
+    nodata = file.nodata_read();
+    return true;
+  }
+  return false;
+}
+
+// A pixel is valid if its alpha is positive and it is not NaN or nodata.
+inline bool is_valid_pix(PixelRGBA<float> const& p, bool has_nodata,
+                         float nodata) {
+  if (p.a() <= 0 || std::isnan(p.r()) || std::isnan(p.g()) ||
+      std::isnan(p.b()))
+    return false;
+  if (has_nodata && p.r() == nodata && p.g() == nodata && p.b() == nodata)
+    return false;
+  return true;
+}
+
+// Mask the invalid pixels, to find the normalization range.
+struct MaskInvalidFunctor: ReturnFixedType<PixelMask<PixelRGB<float>>> {
+  bool m_has_nodata;
+  float m_nodata;
+  MaskInvalidFunctor(bool has_nodata, float nodata):
+    m_has_nodata(has_nodata), m_nodata(nodata) {}
+  PixelMask<PixelRGB<float>> operator()(PixelRGBA<float> const& p) const {
+    PixelMask<PixelRGB<float>> out(PixelRGB<float>(p.r(), p.g(), p.b()));
+    if (!is_valid_pix(p, m_has_nodata, m_nodata))
+      out.invalidate();
+    return out;
+  }
+};
+
+// Make the output pixel as value * scale + offset, rounded and clamped to
+// [0, 255]. Invalid pixels become transparent.
+struct OutputPixelFunctor: ReturnFixedType<PixelT> {
+  double m_scale, m_offset;
+  bool m_has_nodata;
+  float m_nodata;
+  OutputPixelFunctor(double scale, double offset, bool has_nodata,
+                     float nodata):
+    m_scale(scale), m_offset(offset), m_has_nodata(has_nodata),
+    m_nodata(nodata) {}
+  PixelT operator()(PixelRGBA<float> const& p) const {
+    if (!is_valid_pix(p, m_has_nodata, m_nodata))
+      return PixelT(0, 0, 0, 0);
+    PixelT out;
+    for (int c = 0; c < 3; c++) {
+      double v = std::round(p[c] * m_scale + m_offset);
+      out[c] = ChannelT(std::max(0.0, std::min(255.0, v)));
+    }
+    out.a() = 255;
+    return out;
+  }
+};
+
+// The scale that brings the input values to [0, 255] without --normalize.
+// Integer types use their full range. Floats are used as they are.
+double channel_scale(ChannelTypeEnum type) {
+  switch (type) {
+  case VW_CHANNEL_INT8:   return 255.0 / 127.0;
+  case VW_CHANNEL_UINT8:  return 1.0;
+  case VW_CHANNEL_INT16:  return 255.0 / 32767.0;
+  case VW_CHANNEL_UINT16: return 255.0 / 65535.0;
+  case VW_CHANNEL_INT32:  return 255.0 / 2147483647.0;
+  case VW_CHANNEL_UINT32: return 255.0 / 4294967295.0;
+  default:                return 1.0;
+  }
+}
+
+bool is_float_type(ChannelTypeEnum type) {
+  return type == VW_CHANNEL_FLOAT16 || type == VW_CHANNEL_FLOAT32 ||
+         type == VW_CHANNEL_FLOAT64;
+}
+
 void get_normalize_vals(boost::shared_ptr<DiskImageResource> file,
                         const Options& opt) {
-  DiskImageView<PixelRGB<float>> min_max_file(file);
-  float new_lo, new_hi;
-  if (opt.nodata_set) {
-    PixelRGB<float> no_data_value(opt.nodata);
-    min_max_channel_values(create_mask(min_max_file, no_data_value),
-                           new_lo, new_hi);
-  } else if (file->has_nodata_read()) {
-    PixelRGB<float> no_data_value(file->nodata_read());
-    min_max_channel_values(create_mask(min_max_file, no_data_value),
-                           new_lo, new_hi);
-  } else {
-    min_max_channel_values(min_max_file, new_lo, new_hi);
-  }
+  float nodata = 0;
+  bool has_nodata = get_nodata(*file, opt, nodata);
+  float new_lo = 0, new_hi = 0;
+  min_max_channel_values(per_pixel_filter(DiskImageView<PixelRGBA<float>>(file),
+                                          MaskInvalidFunctor(has_nodata, nodata)),
+                         new_lo, new_hi);
   lo_value = std::min(new_lo, lo_value);
   hi_value = std::max(new_hi, hi_value);
-  vw_out() << "Pixel range for \"" << file->filename() << ": ["
+  vw_out() << "Pixel range for \"" << file->filename() << "\": ["
            << new_lo << " " << new_hi
            << "]    Output dynamic range: ["
            << lo_value << " " << hi_value << "]\n";
+}
+
+// Read an image as uint8 RGBA, after normalization, --pixel-scale and
+// --pixel-offset. Nodata, NaN and zero-alpha pixels become transparent.
+ImageViewRef<PixelT> read_output_image(boost::shared_ptr<DiskImageResource> file,
+                                       const Options& opt) {
+  float nodata = 0;
+  bool has_nodata = get_nodata(*file, opt, nodata);
+  if (has_nodata)
+    vw_out() << "Using nodata value: " << nodata << "\n";
+
+  double scale = 0.0, offset = 0.0;
+  if (opt.normalize) {
+    vw_out() << "Apply normalizing: [" << lo_value << ", " << hi_value << "]\n";
+    if (hi_value > lo_value)
+      scale = 255.0 / (double(hi_value) - double(lo_value));
+    offset = -lo_value * scale;
+  } else {
+    scale = channel_scale(file->channel_type());
+  }
+
+  if (opt.pixel_scale != 1.0 || opt.pixel_offset != 0.0) {
+    vw_out() << "Apply input scaling: " << opt.pixel_scale
+             << " offset: " << opt.pixel_offset << "\n";
+    scale  *= opt.pixel_scale;
+    offset = offset * opt.pixel_scale + opt.pixel_offset;
+  }
+
+  return per_pixel_filter(DiskImageView<PixelRGBA<float>>(file),
+                          OutputPixelFunctor(scale, offset, has_nodata, nodata));
 }
 
 GeoReference make_input_georef(boost::shared_ptr<DiskImageResource> file,
@@ -359,7 +467,11 @@ load_image_georeferences(const Options& opt, int& total_resolution) {
 
 void do_normal_mosaic(const Options& opt,
                       const ProgressCallback *progress) {
-  DiskImageView<PixelT> img(opt.input_files[0]);
+  boost::shared_ptr<DiskImageResource>
+    file(DiskImageResourcePtr(opt.input_files[0]));
+  if (opt.normalize)
+    get_normalize_vals(file, opt);
+  ImageViewRef<PixelT> img = read_output_image(file, opt);
   QuadTreeGenerator quadtree(img, opt.output_file_name);
   quadtree.set_tile_size(256);
   quadtree.set_file_type("png");
@@ -414,20 +526,7 @@ void do_mosaic(const Options& opt, const ProgressCallback *progress) {
       DiskImageResource::open(filename));
     GeoTransform geotx(input_georef, output_georef);
 
-    ImageViewRef<PixelT> source = DiskImageView<PixelT>(file);
-
-    // Handle nodata values/mask
-    if (opt.nodata_set) {
-      vw_out() << "Using nodata value: " << opt.nodata << "\n";
-      source = mask_to_alpha(create_mask(
-        pixel_cast<PixelWithoutAlpha<PixelT>::type>(source),
-        ChannelT(opt.nodata)));
-    } else if (file->has_nodata_read()) {
-      vw_out() << "Using nodata value: " << file->nodata_read() << "\n";
-      source = mask_to_alpha(create_mask(
-        pixel_cast<PixelWithoutAlpha<PixelT>::type>(source),
-        ChannelT(file->nodata_read())));
-    }
+    ImageViewRef<PixelT> source = read_output_image(file, opt);
 
     bool is_global =
       ((boost::trim_copy(input_georef.proj4_str()) == "+proj=longlat") &&
@@ -437,24 +536,6 @@ void do_mosaic(const Options& opt, const ProgressCallback *progress) {
        (fabs(input_georef.lonlat_to_pixel(Vector2(0, 90)).y()) < 1) &&
        (fabs(input_georef.lonlat_to_pixel(Vector2(0, -90)).y() -
              source.rows()) < 1));
-
-    // Do various modifications to the input image here.
-    if ((opt.pixel_scale != 1.0) || (opt.pixel_offset != 0.0)) {
-      vw_out() << "Apply input scaling: " << opt.pixel_scale
-               << " offset: " << opt.pixel_offset << "\n";
-      source = channel_cast<ChannelT>(
-        source * opt.pixel_scale + opt.pixel_offset);
-    }
-
-    // Normalize pixel intensity if desired
-    if (opt.normalize) {
-      vw_out() << "Apply normalizing: [" << lo_value << ", "
-               << hi_value << "]\n";
-      typedef ChannelRange<ChannelT> range_type;
-      source = normalize_retain_alpha(source, lo_value, hi_value,
-                                      range_type::min(),
-                                      range_type::max());
-    }
 
     BBox2i bbox =
       geotx.forward_bbox(BBox2i(0, 0, source.cols(), source.rows()));
@@ -566,7 +647,9 @@ int handle_options(int argc, char *argv[], Options& opt) {
     ("output-name,o", po::value(&opt.output_file_name),
      "Specify the base output directory");
 
-  general_options.add(GdalWriteOptionsDescription(opt));
+  // Rename the raster --tile-size, as this tool has its own
+  bool adjust_tile_size_opt = true;
+  general_options.add(GdalWriteOptionsDescription(opt, adjust_tile_size_opt));
 
   const std::string mode_options_str = "NONE, KML";
   const std::string datum_options_str = "NONE, WGS84, LUNAR, MARS, SPHERE";
@@ -587,12 +670,15 @@ int handle_options(int argc, char *argv[], Options& opt) {
     ("datum-radius", po::value(&opt.datum.sphere_radius),
      "Radius to use for --force-datum SPHERE")
     ("pixel-scale", po::value(&opt.pixel_scale)->default_value(1.0),
-     "Scale factor to apply to pixels")
+     "Scale factor to apply to pixels, after integer images are scaled from "
+     "the full range of their type to [0, 255]. Float images are used as they "
+     "are.")
     ("pixel-offset", po::value(&opt.pixel_offset)->default_value(0.0),
-     "Offset to apply to pixels")
+     "Offset to apply to pixels, after the scale factor")
     ("normalize", po::bool_switch(&opt.normalize),
      "Normalize input images so that their full dynamic range "
-     "falls in between [0,255].")
+     "falls in between [0,255]. This is the default for floating-point "
+     "images, unless --pixel-scale or --pixel-offset is set.")
     ("nodata", po::value(&opt.nodata),
      "Set the input's nodata value so that it will be transparent "
      "in output");
@@ -610,7 +696,8 @@ int handle_options(int argc, char *argv[], Options& opt) {
      "JPEG quality factor (0.0 to 1.0)")
     ("png-compression", po::value(&opt.png_compression),
      "PNG compression level (0 to 9)")
-    ("tile-size", po::value(&opt.tile_size), "Tile size in pixels")
+    ("tile-size", po::value(&opt.tile_size),
+     "The size of the output tiles, in pixels. The default is 256.")
     ("max-lod-pixels",
      po::value(&opt.kml.max_lod_pixels)->default_value(1024),
      "Max LoD in pixels, or -1 for none (kml only)")
@@ -682,10 +769,9 @@ int handle_options(int argc, char *argv[], Options& opt) {
               .style(style).options(options).positional(p).run(), vm);
     po::notify(vm);
 
-    if (!vm.count("input-nodata-value"))
-      opt.nodata_set = false;
-    else
-      opt.nodata_set = true;
+    opt.nodata_set = (vm.count("nodata") > 0);
+    opt.user_scale = (!vm["pixel-scale"].defaulted() ||
+                      !vm["pixel-offset"].defaulted());
 
     opt.validate();
   } catch (const po::error& e) {
@@ -711,12 +797,28 @@ int handle_options(int argc, char *argv[], Options& opt) {
   return true;
 }
 
+// Floating-point images have no natural range, so normalize them, unless
+// the user set the scale or offset.
+void set_auto_normalize(Options& opt) {
+  if (opt.normalize || opt.user_scale)
+    return;
+  for (auto const& f: opt.input_files) {
+    boost::shared_ptr<DiskImageResource> file(DiskImageResourcePtr(f));
+    if (is_float_type(file->channel_type())) {
+      vw_out() << "Floating-point input, normalizing it to [0, 255].\n";
+      opt.normalize = true;
+      return;
+    }
+  }
+}
+
 int main(int argc, char **argv) {
   Options opt;
   if (!handle_options(argc, argv, opt))
     return 1;
 
   try {
+    set_auto_normalize(opt);
     TerminalProgressCallback tpc("image2qtree", "");
     do_mosaic(opt, &tpc);
   } catch (const ArgumentErr& e) {
