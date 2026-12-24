@@ -121,9 +121,26 @@ void set_srs_string(std::string srs_string, bool have_user_datum,
   // Set srs_string into given georef. Note that this may leave the
   // georef's affine transform inconsistent.
 
+  // GDAL would give a PROJ string with no ellipsoid the WGS84 axes, which is
+  // wrong for any other datum or planet
+  if (!srs_string.empty() && !have_user_datum && !srsHasDatum(srs_string))
+    vw::vw_throw(vw::ArgumentErr() << "The projection string has no datum or "
+                 << "ellipsoid: \"" << srs_string << "\". Add one, such as "
+                 << "+datum=WGS84 or +R=1737400, or set the datum.\n");
+
   // TODO: The line below needs more thought
   if (srs_string == "")
     srs_string = "+proj=longlat";
+
+  // GDAL cannot parse some PROJ strings with no ellipsoid, such as for UTM, so
+  // add the axes of the known datum. The full datum is set further down.
+  if (have_user_datum && srs_string[0] == '+' && !srsHasDatum(srs_string)) {
+    std::ostringstream oss;
+    oss.precision(17);
+    oss << srs_string << " +a=" << user_datum.semi_major_axis()
+        << " +b=" << user_datum.semi_minor_axis();
+    srs_string = oss.str();
+  }
 
   OGRSpatialReference gdal_spatial_ref;
   if (gdal_spatial_ref.SetFromUserInput(srs_string.c_str()) != OGRERR_NONE)
