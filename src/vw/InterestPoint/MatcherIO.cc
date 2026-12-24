@@ -292,14 +292,25 @@ inline InterestPoint read_ip_record(std::ifstream &f) {
 void write_binary_ip_file(std::string ip_file, InterestPointList ip) {
   vw::create_out_dir(ip_file);
 
+  // Write to a temporary file, then rename it, so a killed run never leaves a
+  // partial file. Concurrent writes may happen if parallel processes detect
+  // interest points for a shared image. Each % becomes a random hex digit.
+  std::string tmp_file
+    = ip_file + boost::filesystem::unique_path(".tmp-%%%%%%%%").string();
   std::ofstream f;
-  f.open(ip_file.c_str(), std::ios::binary | std::ios::out);
+  f.open(tmp_file.c_str(), std::ios::binary | std::ios::out);
+  if (!f.is_open())
+    vw_throw(IOErr() << "Failed to open for writing: " << tmp_file << "\n");
   InterestPointList::iterator iter = ip.begin();
   uint64 size = ip.size();
   f.write((char*)&size, sizeof(uint64));
   for (; iter != ip.end(); iter++)
     write_ip_record(f, *iter);
   f.close();
+  if (!f)
+    vw_throw(IOErr() << "Failed to write: " << tmp_file << "\n");
+
+  boost::filesystem::rename(tmp_file, ip_file);
 }
 
 std::vector<InterestPoint> read_binary_ip_file(std::string ip_file) {
