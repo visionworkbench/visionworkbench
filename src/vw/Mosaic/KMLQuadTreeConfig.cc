@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -52,6 +52,11 @@ namespace vw {
       if(levels<2 || !src.format.premultiplied || !(src.format.pixel_format==VW_PIXEL_RGBA || src.format.pixel_format==VW_PIXEL_GRAYA))
         return DiskImageResourcePNG::write(src,bbox);
 
+      // The float pyramid holds values in [0, 1], so rescale when converting
+      // to it and back, whatever the resource default is.
+      bool orig_rescale = m_rescale;
+      m_rescale = true;
+
       std::vector<ImageView<PixelRGBA<float> > > pyramid(levels);
       pyramid[0].set_size(bbox.width(), bbox.height());
       convert(pyramid[0].buffer(), src, m_rescale);
@@ -95,6 +100,7 @@ namespace vw {
       ImageBuffer buffer = pyramid[0].buffer();
       buffer.format.premultiplied = false;
       DiskImageResourcePNG::write(buffer,bbox);
+      m_rescale = orig_rescale;
     }
   };
 
