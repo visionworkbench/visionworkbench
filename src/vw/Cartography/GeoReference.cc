@@ -65,20 +65,31 @@ void set_srs_string(std::string srs_string, bool have_user_datum,
   if (srs_string == "")
     srs_string = "+proj=longlat";
 
-  // TODO(oalexan1): It is not clear this will be enough to remember the datum
-  // name. May need to call set_datum() at the end, if have_user_datum is true,
-  // and if the georef does not have the datum name but the datum has it.
-  if (have_user_datum)
+  // The user datum can be appended only to a proj4 string. Appending it to an
+  // EPSG code or WKT makes GDAL parse a coordinate operation, not a CRS.
+  boost::algorithm::trim(srs_string);
+  bool is_proj4 = (!srs_string.empty() && srs_string[0] == '+');
+  if (have_user_datum && is_proj4)
     srs_string += " " + user_datum.proj4_str();
-  
+
   OGRSpatialReference gdal_spatial_ref;
   if (gdal_spatial_ref.SetFromUserInput(srs_string.c_str()) != OGRERR_NONE)
     vw::vw_throw(vw::ArgumentErr() << "Failed to parse: \"" << srs_string << "\".");
   char *wkt_str_tmp = NULL;
   gdal_spatial_ref.exportToWkt(&wkt_str_tmp);
-  srs_string = wkt_str_tmp;
+  std::string wkt = (wkt_str_tmp != NULL) ? wkt_str_tmp : "";
   CPLFree(wkt_str_tmp);
-  georef.set_wkt(srs_string);
+  // GDAL may parse a malformed string as a coordinate operation, not a CRS
+  if (boost::starts_with(wkt, "CONVERSION[") ||
+      boost::starts_with(wkt, "COORDINATEOPERATION[") ||
+      boost::starts_with(wkt, "CONCATENATEDOPERATION["))
+    vw::vw_throw(vw::ArgumentErr() << "Not a coordinate reference system: \""
+                 << srs_string << "\".");
+  georef.set_wkt(wkt);
+
+  // For an EPSG code or WKT, the user datum replaces the one it has
+  if (have_user_datum && !is_proj4)
+    georef.set_datum(user_datum);
 }
 
 bool read_georeference(GeoReference& georef,
