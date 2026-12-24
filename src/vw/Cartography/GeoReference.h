@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -319,6 +319,9 @@ namespace vw {
 
   /// Format a GeoReference to a text stream
   std::ostream& operator<<(std::ostream& os, const GeoReference& georef);
+
+  // If an srs string specifies its ellipsoid. A PROJ string may not.
+  bool srsHasDatum(std::string const& srs_string);
 
   // Update a georeference based on an srs string and/or datum.
   // This function is more likely to remember the datum name than set_wkt().

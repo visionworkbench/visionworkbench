@@ -16,6 +16,7 @@
 // __END_LICENSE__
 
 #include <vw/Cartography/GeoReference.h>
+#include <vw/Cartography/DatumUtils.h>
 #include <vw/Cartography/GeoReferenceResourceGDAL.h>
 #include <vw/Cartography/GeoReferenceResourcePDS.h>
 #include <vw/FileIO/DiskImageResourceGDAL.h>
@@ -46,6 +47,65 @@
 
 namespace vw {
 
+// Low-level function
+std::string ogr_wkt(OGRSpatialReference const & ogr) {
+  char *wkt = NULL;
+  ogr.exportToWkt(&wkt);
+  std::string result = (wkt != NULL) ? wkt : "";
+  CPLFree(wkt);
+  return result;
+}
+
+// If the spatial reference has the same axes and meridian as the datum
+bool sameDatumAxes(OGRSpatialReference const& ref, vw::Datum const& datum) {
+  OGRErr e1 = OGRERR_NONE, e2 = OGRERR_NONE;
+  double a = ref.GetSemiMajor(&e1);
+  double b = ref.GetSemiMinor(&e2);
+  return (e1 == OGRERR_NONE && e2 == OGRERR_NONE &&
+          std::abs(a - datum.semi_major_axis()) < 1e-6 &&
+          std::abs(b - datum.semi_minor_axis()) < 1e-6 &&
+          ref.GetPrimeMeridian() == datum.meridian_offset());
+}
+
+// Replace the datum in a spatial reference. Keep the projection.
+void setDatumInSpatialRef(vw::Datum const& datum, OGRSpatialReference & ref) {
+
+  // SetGeogCS() does nothing for a compound CRS. A vertical datum defined
+  // relative to the old ellipsoid does not fit a new one, so keep only the
+  // horizontal CRS.
+  if (ref.IsCompound()) {
+    if (sameDatumAxes(ref, datum))
+      return;
+    ref.StripVertical();
+  }
+
+  // Extract body name from datum for the GeogCS name
+  std::string body_name = datum.name();
+  if (body_name.substr(0, 2) == "D_")
+    body_name = body_name.substr(2);
+  std::string geogcs_name = "GCS_" + body_name;
+
+  ref.SetGeogCS(geogcs_name.c_str(), datum.name().c_str(),
+                datum.spheroid_name().c_str(), datum.semi_major_axis(),
+                datum.inverse_flattening(), datum.meridian_name().c_str(),
+                datum.meridian_offset());
+}
+
+// If an srs string specifies its ellipsoid. GDAL gives a PROJ string without
+// one the WGS84 axes. An EPSG code, WKT, PROJJSON, etc., always has one.
+bool srsHasDatum(std::string const& srs_string) {
+  std::string s = boost::algorithm::trim_copy(srs_string);
+  if (s.empty())
+    return false;
+  if (s[0] != '+')
+    return true;
+  for (std::string key: {"+datum=", "+ellps=", "+R=", "+a=", "+b=", "+init="}) {
+    if (s.find(key) != std::string::npos)
+      return true;
+  }
+  return false;
+}
+
 // Update a georeference based on an srs string and/or datum.
 // This function is more likely to remember the datum name than set_wkt().
 void set_srs_string(std::string srs_string, bool have_user_datum,
@@ -68,19 +128,36 @@ void set_srs_string(std::string srs_string, bool have_user_datum,
   OGRSpatialReference gdal_spatial_ref;
   if (gdal_spatial_ref.SetFromUserInput(srs_string.c_str()) != OGRERR_NONE)
     vw::vw_throw(vw::ArgumentErr() << "Failed to parse: \"" << srs_string << "\".");
-  char *wkt_str_tmp = NULL;
-  gdal_spatial_ref.exportToWkt(&wkt_str_tmp);
-  std::string wkt = (wkt_str_tmp != NULL) ? wkt_str_tmp : "";
-  CPLFree(wkt_str_tmp);
   // GDAL may parse a malformed string as a coordinate operation, not a CRS
+  std::string wkt = ogr_wkt(gdal_spatial_ref);
   if (boost::starts_with(wkt, "CONVERSION[") ||
       boost::starts_with(wkt, "COORDINATEOPERATION[") ||
       boost::starts_with(wkt, "CONCATENATEDOPERATION["))
     vw::vw_throw(vw::ArgumentErr() << "Not a coordinate reference system: \""
                  << srs_string << "\".");
-  georef.set_wkt(wkt);
 
-  // The user datum replaces the one in the srs string, for any input form
+  // The user datum replaces the one in the srs string, for any input form. If
+  // it differs, the CRS name refers to the wrong datum, so let it be remade.
+  if (have_user_datum) {
+    bool same_datum = sameDatumAxes(gdal_spatial_ref, user_datum);
+    // A datum of another planet is a mistake, not an override
+    if (!same_datum && srsHasDatum(srs_string)) {
+      vw::Datum srs_datum("Datum from: " + srs_string, "Spheroid", "Meridian",
+                          gdal_spatial_ref.GetSemiMajor(),
+                          gdal_spatial_ref.GetSemiMinor(), 0.0);
+      bool warn_only = false;
+      vw::checkDatumConsistency(srs_datum, user_datum, warn_only);
+    }
+    // SetProjCS() breaks a compound CRS, so strip the vertical part first
+    if (!same_datum && gdal_spatial_ref.IsCompound())
+      gdal_spatial_ref.StripVertical();
+    if (!same_datum && gdal_spatial_ref.IsProjected())
+      gdal_spatial_ref.SetProjCS("unknown");
+    setDatumInSpatialRef(user_datum, gdal_spatial_ref);
+    wkt = ogr_wkt(gdal_spatial_ref);
+  }
+
+  georef.set_wkt(wkt);
   if (have_user_datum)
     georef.set_datum(user_datum);
 }
@@ -341,15 +418,6 @@ void fixProjCs(OGRSpatialReference & gdal_spatial_ref) {
                                 gdal_spatial_ref.GetPrimeMeridian());
 }
 
-// Low-level function
-std::string ogr_wkt(OGRSpatialReference const & ogr) {
-  char *wkt;
-  ogr.exportToWkt(&wkt);
-  std::string result(wkt);
-  CPLFree(wkt);
-  return result;
-}
-
 std::string GeoReference::proj4_str() const {
   return m_proj_projection_str;
 }
@@ -436,20 +504,7 @@ void GeoReference::set_transform(Matrix3x3 transform) {
 void GeoReference::set_datum(Datum const& datum) {
   
   m_datum = datum;
-
-  // Extract body name from datum for the GeogCS name
-  std::string body_name = datum.name();
-  if (body_name.substr(0, 2) == "D_")
-    body_name = body_name.substr(2);
-  std::string geogcs_name = "GCS_" + body_name;
-
-  m_gdal_spatial_ref.SetGeogCS(geogcs_name.c_str(),
-                                datum.name().c_str(),
-                                datum.spheroid_name().c_str(),
-                                datum.semi_major_axis(),
-                                datum.inverse_flattening(),
-                                datum.meridian_name().c_str(),
-                                datum.meridian_offset());
+  setDatumInSpatialRef(datum, m_gdal_spatial_ref);
   
   // Recreate the georeference
   set_wkt(ogr_wkt(m_gdal_spatial_ref));
