@@ -201,8 +201,8 @@ int main(int argc, char** argv) {
     ("non-flann",
      "Use an implementation of the interest matcher that is not reliant on FLANN.")
     ("distance-metric,m", po::value(&distance_metric_in)->default_value("L2"),
-     "Distance metric to use. Choose one of: [L2 (default), Hamming (only for binary "
-     "types like ORB)].")
+     "Distance metric to use. Choose one of: [L2 (default), Hamming (only for the binary "
+     "descriptors ORB, AKAZE, and BRISK)].")
     ("ransac-constraint,r", po::value(&ransac_constraint)->default_value("similarity"),
      "RANSAC constraint type. Choose one of: [similarity, homography, fundamental, "
      "or none].")
@@ -431,7 +431,7 @@ int main(int argc, char** argv) {
         vw_out() << "RANSAC Failed: " << e.what() << "\n";
         
         vw_out() << "Consider re-running ipfind with a larger value of --ip-per-tile. "
-                 << "If ipfind was called with a binary detector, such as 'orb', ensure this "
+                 << "If ipfind used a binary descriptor (orb, akaze, brisk), ensure this "
                  << "tool is called with '--distance-metric hamming'.\n";
         continue;
       }
