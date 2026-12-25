@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -22,6 +22,8 @@
 #include <vw/Math/EulerAngles.h>
 #include <vw/Camera/PinholeModel.h>
 #include <vw/Camera/LensDistortion.h>
+
+#include <fstream>
 
 using namespace vw;
 using namespace vw::test;
@@ -87,6 +89,25 @@ TEST(AdjustedCameraModel, AdjustedConstruct) {
                      adjcam2.rotation_matrix(), 1e-5);
   EXPECT_VECTOR_NEAR(adjcam.axis_angle_rotation(),
                      adjcam2.axis_angle_rotation(), 1e-5);
+
+  // A missing or truncated file fails. A file with no pixel offset and
+  // scale, as written by older versions, is read with the defaults.
+  AdjustedCameraModel adjcam3(pinhole);
+  EXPECT_THROW(adjcam3.read("no_such_file.adjust"), vw::IOErr);
+  UnlinkName short_adj("short.adjust");
+  {
+    std::ofstream ofs(short_adj.c_str());
+    ofs << "1 2 3\n1 0\n";
+  }
+  EXPECT_THROW(adjcam3.read(short_adj), vw::IOErr);
+  UnlinkName old_adj("old.adjust");
+  {
+    std::ofstream ofs(old_adj.c_str());
+    ofs << "1 2 3\n1 0 0 0\n";
+  }
+  adjcam3.read(old_adj);
+  EXPECT_VECTOR_NEAR(Vector3(1, 2, 3), adjcam3.translation(), 1e-12);
+  EXPECT_NEAR(1.0, adjcam3.scale(), 1e-12);
 
   // check enforcement that pose returns the rotation from camera
   // frame to world frame.

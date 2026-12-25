@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -19,8 +19,10 @@
 #include <vw/Math/Functors.h>
 #include <vw/Math/Quaternion.h>
 #include <vw/Camera/CameraModel.h>
+#include <vw/Core/Exception.h>
 
 #include <sstream>
+#include <fstream>
 #include <iostream>
 
 
@@ -207,12 +209,16 @@ void AdjustedCameraModel::read(std::string const& filename) {
   // Start with a blank model, and try to read data into it
   *this = AdjustedCameraModel(m_camera);
 
+  // The translation and rotation must be present. The pixel offset and
+  // scale may be absent in older files.
   std::ifstream istr(filename.c_str());
-  if (istr >> pos[0] >> pos[1] >> pos[2])
-    this->set_translation(pos);
-
-  if (istr >> c[0] >> c[1] >> c[2] >> c[3])
-    this->set_rotation(Quat(c));
+  if (!istr.is_open())
+    vw_throw(IOErr() << "Cannot open adjustment file: " << filename << "\n");
+  if (!(istr >> pos[0] >> pos[1] >> pos[2] >> c[0] >> c[1] >> c[2] >> c[3]))
+    vw_throw(IOErr() << "Cannot read the translation and rotation from: "
+             << filename << "\n");
+  this->set_translation(pos);
+  this->set_rotation(Quat(c));
 
   if (istr >> pixel_offset[0] >> pixel_offset[1])
     this->set_pixel_offset(pixel_offset);
