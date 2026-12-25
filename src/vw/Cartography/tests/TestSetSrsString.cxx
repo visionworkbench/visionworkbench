@@ -154,10 +154,14 @@ TEST(SetSrsString, NoDatumInSrs) {
   expectAxes(g, MOON_R, MOON_R);
   EXPECT_FALSE(g.is_projected());
 
-  // An empty srs with a user datum is longlat on that datum
+  // An empty srs with a user datum is longlat on that datum, and fails with none
   g = setSrs("", "D_MARS");
   expectAxes(g, MARS_R, MARS_R);
   EXPECT_FALSE(g.is_projected());
+  g = setSrs("  ", "NAD27");
+  expectAxes(g, NAD27_A, NAD27_B);
+  EXPECT_THROW(setSrs("", ""), vw::ArgumentErr);
+  EXPECT_THROW(setSrs("  ", ""), vw::ArgumentErr);
 }
 
 // A datum of another planet is a mistake, not an override
