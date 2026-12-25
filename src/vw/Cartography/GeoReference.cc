@@ -112,6 +112,8 @@ void set_srs_string(std::string srs_string, bool have_user_datum,
                     vw::Datum const& user_datum,
                     vw::GeoReference & georef) {
 
+  boost::algorithm::trim(srs_string);
+
   // When an EPSG code is provided, store the name so that
   //  it shows up when the GeoReference object is written
   //  out to disk.
