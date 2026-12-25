@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -335,7 +335,7 @@ void do_work_all_channels(std::string const& input_file_name) {
   }
 }
     
-int main(int argc, char *argv[]) {
+int undistortImageMain(int argc, char *argv[]) {
 
   Options opt;
   po::options_description general_options("Usage: undistort_image [options] <input image> <camera model> -o <output image>\n\nOptions");
@@ -388,4 +388,13 @@ int main(int argc, char *argv[]) {
   do_work_all_channels(input_file_name);
   
   return 0;
+}
+
+int main(int argc, char *argv[]) {
+  try {
+    return undistortImageMain(argc, argv);
+  } catch (const vw::Exception& e) {
+    vw::vw_out() << "Error: " << e.what() << "\n";
+    return 1;
+  }
 }

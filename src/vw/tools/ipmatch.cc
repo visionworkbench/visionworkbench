@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -179,7 +179,7 @@ void mergeMatchFiles(std::vector<std::string> const& files,
 // TODO(oalexan1): Make all options below use the Options structure
 struct Options: public vw::GdalWriteOptions {};
 
-int main(int argc, char** argv) {
+int ipmatchMain(int argc, char *argv[]) {
 
   Options opt;
   std::vector<std::string> input_file_names;
@@ -463,4 +463,13 @@ int main(int argc, char** argv) {
   }
 
   return 0;
+}
+
+int main(int argc, char *argv[]) {
+  try {
+    return ipmatchMain(argc, argv);
+  } catch (const vw::Exception& e) {
+    vw::vw_out() << "Error: " << e.what() << "\n";
+    return 1;
+  }
 }
