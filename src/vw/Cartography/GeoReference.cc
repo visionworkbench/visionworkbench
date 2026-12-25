@@ -132,8 +132,7 @@ void set_srs_string(std::string srs_string, bool have_user_datum,
                  << "ellipsoid: \"" << srs_string << "\". Add one, such as "
                  << "+datum=WGS84 or +R=1737400, or set the datum.\n");
 
-  // An empty srs string means longlat on the user datum. With no datum it would
-  // quietly be WGS84.
+  // An empty srs string means longlat on the user datum, if provided
   if (srs_string.empty() && !have_user_datum)
     vw::vw_throw(vw::ArgumentErr() << "The projection string is empty and no "
                  << "datum was set.\n");
