@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -97,7 +97,8 @@ GdalWriteOptionsDescription::GdalWriteOptionsDescription(GdalWriteOptions& opt,
   (*this).add_options()
     ("cache-size-mb", po::value(&opt.cache_size_mb)->default_value(1024),
      "Set the system cache size, in MB, for each process.")
-    ("no-bigtiff",   "Tell GDAL to not create BigTiff files.")
+    ("no-bigtiff",   po::bool_switch(&opt.no_bigtiff)->default_value(false),
+     "Tell GDAL to not create BigTiff files.")
     ("tif-compress", po::value(&opt.tif_compress)->default_value("LZW"),
      "TIFF Compression method. [None, LZW, Deflate, Packbits]")
     ("cog",          po::bool_switch(&opt.cog)->default_value(false),

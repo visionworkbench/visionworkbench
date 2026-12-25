@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -20,7 +20,11 @@
 #include <vw/Image/ImageIO.h>
 #include <vw/Image/ImageView.h>
 #include <vw/FileIO/DiskImageResourceGDAL.h>
+#include <vw/FileIO/GdalWriteOptions.h>
+#include <vw/FileIO/GdalWriteOptionsDesc.h>
 #include <test/Helpers.h>
+
+#include <boost/program_options.hpp>
 
 using namespace vw;
 using namespace vw::test;
@@ -53,3 +57,19 @@ TEST(GDALFeatures, NoDataValue) {
   EXPECT_EQ(-1, r_rsrc.nodata_read());
 }
 
+// The --no-bigtiff option reaches the GDAL options
+TEST(GDALFeatures, NoBigTiff) {
+  namespace po = boost::program_options;
+  for (int with_flag = 0; with_flag < 2; with_flag++) {
+    vw::GdalWriteOptions opt;
+    vw::GdalWriteOptionsDescription desc(opt);
+    std::vector<std::string> args;
+    if (with_flag)
+      args.push_back("--no-bigtiff");
+    po::variables_map vm;
+    po::store(po::command_line_parser(args).options(desc).run(), vm);
+    po::notify(vm);
+    opt.setVwSettingsFromOpt();
+    EXPECT_EQ(opt.gdal_options["BIGTIFF"], with_flag ? "NO" : "IF_SAFER");
+  }
+}

@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -34,6 +34,7 @@ GdalWriteOptions::GdalWriteOptions() {
   num_threads      = vw_settings().default_num_threads();
   cache_size_mb    = vw_settings().system_cache_size() / (1024.0 * 1024.0); // bytes to MB
   cog              = false;
+  no_bigtiff       = false;
 }
 
 void GdalWriteOptions::setVwSettingsFromOpt() {
@@ -72,6 +73,9 @@ void GdalWriteOptions::setVwSettingsFromOpt() {
             ArgumentErr() << "\"" << this->tif_compress
             << "\" is not a valid options for TIF_COMPRESS.");
   this->gdal_options["COMPRESS"] = this->tif_compress;
+
+  // Use BigTIFF only if needed, as many viewers cannot read it
+  this->gdal_options["BIGTIFF"] = this->no_bigtiff ? "NO" : "IF_SAFER";
   
 }
   

@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -55,6 +55,7 @@ namespace vw {
     std::int64_t cache_size_mb; // Set the cache size, in MB. Modifies VW's system_cache_size.
     std::string  tif_compress;
     bool         cog;
+    bool         no_bigtiff;
 
     GdalWriteOptions();
 
