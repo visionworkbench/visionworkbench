@@ -115,6 +115,7 @@ void set_srs_string(std::string srs_string, bool have_user_datum,
   // Leading spaces would make the checks below miss a PROJ string, and it
   // would then fail to parse
   boost::algorithm::trim(srs_string);
+  bool srs_has_datum = srsHasDatum(srs_string);
 
   // When an EPSG code is provided, store the name so that
   //  it shows up when the GeoReference object is written
@@ -140,13 +141,28 @@ void set_srs_string(std::string srs_string, bool have_user_datum,
     srs_string = "+proj=longlat";
 
   // GDAL cannot parse some PROJ strings with no ellipsoid, such as for UTM, so
-  // add the axes of the known datum. The full datum is set further down.
+  // add the known datum. A named Earth datum is added by name, to keep its
+  // exact definition, else the axes are added. The full datum is set below.
+  bool added_named_datum = false;
   if (have_user_datum && srs_string[0] == '+' && !srsHasDatum(srs_string)) {
+    std::string named;
+    std::istringstream iss(user_datum.proj4_str());
+    std::string token;
+    while (iss >> token) {
+      if (boost::starts_with(token, "+datum=") || boost::starts_with(token, "+ellps=") ||
+          boost::starts_with(token, "+towgs84="))
+        named += " " + token;
+    }
     std::ostringstream oss;
     oss.precision(17);
-    oss << srs_string << " +a=" << user_datum.semi_major_axis()
-        << " +b=" << user_datum.semi_minor_axis();
+    oss << srs_string;
+    if (!named.empty())
+      oss << named;
+    else
+      oss << " +a=" << user_datum.semi_major_axis()
+          << " +b=" << user_datum.semi_minor_axis();
     srs_string = oss.str();
+    added_named_datum = !named.empty();
   }
 
   OGRSpatialReference gdal_spatial_ref;
@@ -162,8 +178,11 @@ void set_srs_string(std::string srs_string, bool have_user_datum,
 
   // The user datum replaces the one in the srs string, for any input form. If
   // it differs, the CRS name refers to the wrong datum, so let it be remade.
-  if (have_user_datum) {
-    bool same_datum = sameDatumAxes(gdal_spatial_ref, user_datum);
+  // An srs string with the same datum is kept as is, as remaking the datum
+  // from its axes would perturb the inverse flattening.
+  bool same_datum = have_user_datum && sameDatumAxes(gdal_spatial_ref, user_datum);
+  bool keep_srs = same_datum && (srs_has_datum || added_named_datum);
+  if (have_user_datum && !keep_srs) {
     // A datum of another planet is a mistake, not an override
     if (!same_datum && srsHasDatum(srs_string)) {
       vw::Datum srs_datum("Datum from: " + srs_string, "Spheroid", "Meridian",
@@ -182,7 +201,7 @@ void set_srs_string(std::string srs_string, bool have_user_datum,
   }
 
   georef.set_wkt(wkt);
-  if (have_user_datum)
+  if (have_user_datum && !keep_srs)
     georef.set_datum(user_datum);
 }
 

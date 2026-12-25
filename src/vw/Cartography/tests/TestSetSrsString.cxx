@@ -126,6 +126,30 @@ TEST(SetSrsString, UserDatumOverrides) {
   expectUtm12(g);
 }
 
+// An srs with the same datum as the user one is kept exactly
+TEST(SetSrsString, SameDatumKeepsSrs) {
+  std::string wkt = setSrs("EPSG:4326", "").get_wkt();
+  vw::GeoReference g = setSrs(wkt, "WGS84");
+  EXPECT_EQ(g.get_wkt(), wkt);
+  EXPECT_EQ(g.get_wkt().find("298.257223563002"), std::string::npos);
+
+  g = setSrs("EPSG:32612", "WGS84");
+  EXPECT_NE(g.get_wkt().find("WGS 84 / UTM zone 12N"), std::string::npos);
+  expectUtm12(g);
+
+  // A named datum added to a PROJ string keeps its exact definition
+  g = setSrs("", "WGS84");
+  EXPECT_EQ(g.get_wkt().find("298.257223563002"), std::string::npos);
+  EXPECT_NE(g.get_wkt().find("WGS_1984"), std::string::npos);
+  expectAxes(g, WGS84_A, WGS84_B);
+  g = setSrs("+proj=utm +zone=12", "WGS84");
+  EXPECT_EQ(g.get_wkt().find("298.257223563002"), std::string::npos);
+  expectUtm12(g);
+  g = setSrs("+proj=utm +zone=12", "NAD27");
+  expectAxes(g, NAD27_A, NAD27_B);
+  expectUtm12(g);
+}
+
 // A PROJ string with no ellipsoid takes the known datum, or fails
 TEST(SetSrsString, NoDatumInSrs) {
   EXPECT_THROW(setSrs("+proj=utm +zone=12", ""), vw::ArgumentErr);
