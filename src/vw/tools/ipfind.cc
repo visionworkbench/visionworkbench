@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -46,6 +46,7 @@
 #include <vw/FileIO/FileUtils.h>
 #include <vw/FileIO/GdalWriteOptions.h>
 #include <vw/FileIO/GdalWriteOptionsDesc.h>
+#include <vw/tools/Common.h>
 
 using namespace vw;
 
@@ -54,22 +55,26 @@ using namespace vw;
 #include <fstream>
 namespace po = boost::program_options;
 
+const float IDEAL_LOG_THRESHOLD    = .03;
+const float IDEAL_OBALOG_THRESHOLD = .07;
+const float IDEAL_HARRIS_THRESHOLD = 1.2e-5;
+
 struct Options: public vw::GdalWriteOptions {
   std::vector<std::string> input_file_names;
   std::string output_folder, interest_operator, descriptor_generator;
   float ip_gain;
   int ip_per_image, ip_per_tile;
   int nodata_radius, print_num_ip, debug_image;
-  bool no_orientation, binary_to_txt;
+  bool no_orientation, binary_to_txt, single_scale, normalize, per_tile_normalize,
+    lowe, detector_is_opencv, descriptor_is_opencv;
+  Options(): ip_gain(1.0), ip_per_image(0), ip_per_tile(250), nodata_radius(1),
+             print_num_ip(0), debug_image(0), no_orientation(false),
+             binary_to_txt(false), single_scale(false), normalize(false),
+             per_tile_normalize(false), lowe(false), detector_is_opencv(false),
+             descriptor_is_opencv(false) {}
 };
-  
-int main(int argc, char** argv) {
 
-  const float IDEAL_LOG_THRESHOLD    = .03;
-  const float IDEAL_OBALOG_THRESHOLD = .07;
-  const float IDEAL_HARRIS_THRESHOLD = 1.2e-5;
-
-  Options opt;
+void handle_arguments(int argc, char *argv[], Options& opt) {
 
   po::options_description general_options("Options");
   general_options.add_options()
@@ -83,10 +88,13 @@ int main(int argc, char** argv) {
      "Set the maximum number of IP to find in each tile. The tile size is set with --tile-size.")
     ("gain,g",               po::value(&opt.ip_gain)->default_value(1.0), 
      "Increasing this number will increase the gain at which interest points are detected. Default: 1.")
-    ("single-scale", "Turn off scale-invariant interest point detection. This option only searches for interest points in the first octave of the scale space. Harris and LoG only.")
+    ("single-scale", po::bool_switch(&opt.single_scale)->default_value(false),
+     "Turn off scale-invariant interest point detection. This option only searches for interest points in the first octave of the scale space. Harris and LoG only.")
     ("no-orientation",       po::bool_switch(&opt.no_orientation), "Turn off rotational invariance.")
-    ("normalize",     "Obsolete. Normalization is always performed. Kept for backward compatibility.")
-    ("per-tile-normalize",     "Individually normalize each processing tile (only with OpenCV).")
+    ("normalize", po::bool_switch(&opt.normalize)->default_value(false),
+     "Obsolete. Normalization is always performed. Kept for backward compatibility.")
+    ("per-tile-normalize", po::bool_switch(&opt.per_tile_normalize)->default_value(false),
+     "Individually normalize each processing tile (only with OpenCV).")
     ("nodata-radius", po::value(&opt.nodata_radius)->default_value(1), 
      "Don't detect IP within this many pixels of image borders or nodata. Default: 1.")
     ("output-folder",  po::value(&opt.output_folder)->default_value(""), 
@@ -96,7 +104,8 @@ int main(int argc, char** argv) {
      "Write out a low-resolution or full-resolution debug image with interest points on it if the value of this flag is respectively 1 or 2. Default: 0 (do nothing).")
     ("print-ip",             po::value(&opt.print_num_ip)->default_value(0), 
      "Print information for this many detected IP. Default: 0.")
-    ("lowe",          "Save the interest points in an ASCII data format that is compatible with the Lowe-SIFT toolchain.")
+    ("lowe", po::bool_switch(&opt.lowe)->default_value(false),
+     "Save the interest points in an ASCII data format that is compatible with the Lowe-SIFT toolchain.")
     ("binary-to-txt",
      po::bool_switch(&opt.binary_to_txt)->default_value(false)->implicit_value(true),
      "Convert a .vwip file to a text file. Usage: ipfind --binary-to-txt "
@@ -123,92 +132,54 @@ int main(int argc, char** argv) {
     po::store(po::command_line_parser(argc, argv).options(options).positional(p).run(), vm);
     po::notify(vm);
   } catch (const po::error& e) {
-    vw_out() << "An error occurred while parsing command line arguments.\n";
-    vw_out() << "\t" << e.what() << "\n\n";
-    vw_out() << usage.str();
-    return 1;
+    vw_throw(vw::ArgumentErr() << "Error parsing input:\n\t" << e.what() << "\n\n"
+             << usage.str());
   }
 
   opt.setVwSettingsFromOpt();
 
   if (vm.count("help")) {
-    vw_out() << usage.str();
-    return 1;
+    vw::vw_out() << usage.str();
+    exit(0);
   }
 
-  // Convert a .vwip binary file to a text file
   if (opt.binary_to_txt) {
-    if (opt.input_file_names.size() != 2) {
-      vw_out() << "Error: --binary-to-txt requires exactly two arguments: "
-               << "input.vwip output.txt.\n";
-      return 1;
-    }
-    std::string in_file  = opt.input_file_names[0];
-    std::string out_file = opt.input_file_names[1];
-    vw_out() << "Reading: " << in_file << "\n";
-    std::vector<InterestPoint> ip = read_binary_ip_file(in_file);
-    vw_out() << "Found " << ip.size() << " interest points.\n";
-
-    vw_out() << "Writing: " << out_file << "\n";
-    std::ofstream ofs(out_file.c_str());
-    if (!ofs)
-      vw_throw(vw::IOErr() << "Failed to open " << out_file << " for writing.");
-    ofs.precision(17);
-    for (size_t i = 0; i < ip.size(); i++) {
-      ofs << ip[i].x << " " << ip[i].y << " "
-          << ip[i].scale << " " << ip[i].orientation << " "
-          << ip[i].interest << " " << ip[i].polarity << " "
-          << ip[i].octave << " " << ip[i].scale_lvl;
-      for (size_t j = 0; j < ip[i].descriptor.size(); j++)
-        ofs << " " << ip[i].descriptor[j];
-      ofs << "\n";
-    }
-    ofs.close();
-    return 0;
+    if (opt.input_file_names.size() != 2)
+      vw_throw(vw::ArgumentErr() << "--binary-to-txt requires exactly two arguments: "
+               << "input.vwip output.txt.\n");
+    return;
   }
 
-  if (opt.input_file_names.size() < 1) {
-    vw_out() << "Error: Must specify at least one input file!" << std::endl << std::endl;
-    vw_out() << usage.str();
-    return 1;
-  }
+  if (opt.input_file_names.size() < 1)
+    vw_throw(vw::ArgumentErr() << "Must specify at least one input file!\n\n"
+             << usage.str());
 
+  if (opt.nodata_radius < 1)
+    vw_throw(vw::ArgumentErr() << "nodata-radius must be >= 1!\n\n" << usage.str());
 
-  if (opt.nodata_radius < 1) {
-    vw_out() << "Error: nodata-radius must be >= 1!" << std::endl << std::endl;
-    vw_out() << usage.str();
-    return 1;
-  }
-
-  if (vm.count("normalize"))
-    vw_out() << "The --normalize option is obsolete. Normalization is always performed.\n";
-
-  bool opencv_normalize = false;
-  if (vm.count("per-tile-normalize"))
-    opencv_normalize = true;
+  if (opt.normalize)
+    vw::vw_out() << "The --normalize option is obsolete. Normalization is always performed.\n";
 
   // Checking strings
   boost::to_lower(opt.interest_operator);
   boost::to_lower(opt.descriptor_generator);
 
-  // The OpenCV detector types are handled differently than the custom detector types.  
-  const bool detector_is_opencv = ((opt.interest_operator == "brisk") ||
-                                    (opt.interest_operator == "surf") ||
-                                    (opt.interest_operator == "orb") ||
-                                    (opt.interest_operator == "akaze") ||
-                                    (opt.interest_operator == "kaze") ||
-                                    (opt.interest_operator == "sift"));
-  const bool descriptor_is_opencv = ((opt.descriptor_generator == "brisk") ||
-                                      (opt.descriptor_generator == "surf") ||
-                                      (opt.descriptor_generator == "orb") ||
-                                      (opt.descriptor_generator == "akaze") ||
-                                      (opt.descriptor_generator == "kaze") ||
-                                      (opt.descriptor_generator == "sift"));
+  // The OpenCV detector types are handled differently than the custom detector types.
+  opt.detector_is_opencv = ((opt.interest_operator == "brisk") ||
+                            (opt.interest_operator == "surf") ||
+                            (opt.interest_operator == "orb") ||
+                            (opt.interest_operator == "akaze") ||
+                            (opt.interest_operator == "kaze") ||
+                            (opt.interest_operator == "sift"));
+  opt.descriptor_is_opencv = ((opt.descriptor_generator == "brisk") ||
+                              (opt.descriptor_generator == "surf") ||
+                              (opt.descriptor_generator == "orb") ||
+                              (opt.descriptor_generator == "akaze") ||
+                              (opt.descriptor_generator == "kaze") ||
+                              (opt.descriptor_generator == "sift"));
 
-  if (opencv_normalize && !detector_is_opencv) {
-    vw_out() << "Cannot use per-tile normalize with a non-OpenCV detector!\n";
-    exit(1);
-  }
+  if (opt.per_tile_normalize && !opt.detector_is_opencv)
+    vw_throw(vw::ArgumentErr() << "Cannot use per-tile normalize with a non-OpenCV detector!\n");
 
   // Determine if opt.interest_operator is legitimate
   if (!(opt.interest_operator == "iagd"   ||
@@ -220,11 +191,9 @@ int main(int argc, char** argv) {
           opt.interest_operator == "akaze"  ||
           opt.interest_operator == "kaze"   ||
           //opt.interest_operator == "surf"   ||
-          opt.interest_operator == "sift")) {
-    vw_out() << "Unknown interest operator: " << opt.interest_operator
-             << ". Options are: sift, orb, akaze, brisk, kaze, OBALoG, LoG, Harris, IAGD.\n";
-    exit(1);
-  }
+          opt.interest_operator == "sift"))
+    vw_throw(vw::ArgumentErr() << "Unknown interest operator: " << opt.interest_operator
+             << ". Options are: sift, orb, akaze, brisk, kaze, OBALoG, LoG, Harris, IAGD.\n");
 
   // Determine if opt.descriptor_generator is legitimate
   if (!(opt.descriptor_generator == "patch"  ||
@@ -235,25 +204,52 @@ int main(int argc, char** argv) {
           opt.descriptor_generator == "akaze"  ||
           opt.descriptor_generator == "kaze"   ||
           //opt.descriptor_generator == "surf"   ||
-          opt.descriptor_generator == "sift")) {
-    vw_out() << "Unkown descriptor generator: " << opt.descriptor_generator
-             << ". Options are: sift, orb, akaze, brisk, kaze, sgrad, sgrad2, patch.\n";
-    exit(1);
-  }
+          opt.descriptor_generator == "sift"))
+    vw_throw(vw::ArgumentErr() << "Unknown descriptor generator: " << opt.descriptor_generator
+             << ". Options are: sift, orb, akaze, brisk, kaze, sgrad, sgrad2, patch.\n");
 
-  if ((detector_is_opencv && !descriptor_is_opencv) &&
+  if ((opt.detector_is_opencv && !opt.descriptor_is_opencv) &&
       (opt.descriptor_generator != opt.interest_operator)) {
     vw_out() <<"The value of --descriptor-generator is '" << opt.descriptor_generator << "'. ";
     opt.descriptor_generator = opt.interest_operator;
     vw_out() << "Switching it to '" << opt.descriptor_generator << "' to match --interest-operator.\n";
   }
 
-  if (!detector_is_opencv && descriptor_is_opencv) {
+  if (!opt.detector_is_opencv && opt.descriptor_is_opencv) {
     vw_out() <<"The value of --descriptor-generator is '" << opt.descriptor_generator << "'. ";
     opt.descriptor_generator = "sgrad";
     vw_out() << "Switching it to '" << opt.descriptor_generator << "' to match --interest-operator.\n";
     vw_out() << "Can use any of: 'sgrad', 'sgrad2', 'patch'.\n";
   }
+}
+
+// Convert a .vwip binary file to a text file
+void binaryToTxt(Options const& opt) {
+  std::string in_file  = opt.input_file_names[0];
+  std::string out_file = opt.input_file_names[1];
+  vw_out() << "Reading: " << in_file << "\n";
+  std::vector<InterestPoint> ip = read_binary_ip_file(in_file);
+  vw_out() << "Found " << ip.size() << " interest points.\n";
+
+  vw_out() << "Writing: " << out_file << "\n";
+  std::ofstream ofs(out_file.c_str());
+  if (!ofs)
+    vw_throw(vw::IOErr() << "Failed to open " << out_file << " for writing.");
+  ofs.precision(17);
+  for (size_t i = 0; i < ip.size(); i++) {
+    ofs << ip[i].x << " " << ip[i].y << " "
+        << ip[i].scale << " " << ip[i].orientation << " "
+        << ip[i].interest << " " << ip[i].polarity << " "
+        << ip[i].octave << " " << ip[i].scale_lvl;
+    for (size_t j = 0; j < ip[i].descriptor.size(); j++)
+      ofs << " " << ip[i].descriptor[j];
+    ofs << "\n";
+  }
+  ofs.close();
+}
+
+// Find the interest points in each input image
+void findInterestPoints(Options& opt) {
 
   // Iterate over the input files and find interest points in each.
   for (size_t i = 0; i < opt.input_file_names.size(); i++) {
@@ -312,7 +308,7 @@ int main(int argc, char** argv) {
     if (opt.interest_operator == "harris") {
       // Harris threshold is inversely proportional to gain.
       HarrisInterestOperator interest_operator(IDEAL_HARRIS_THRESHOLD/opt.ip_gain);
-      if (!vm.count("single-scale")) {
+      if (!opt.single_scale) {
         ScaledInterestPointDetector<HarrisInterestOperator> detector(interest_operator, opt.ip_per_tile);
         ip = detect_interest_points(pixel_cast<float>(image), detector, opt.ip_per_tile);
       } else {
@@ -324,7 +320,7 @@ int main(int argc, char** argv) {
       // associated threshold is abs(interest) > interest_threshold.
       // LoG threshold is inversely proportional to gain..
       LogInterestOperator interest_operator(IDEAL_LOG_THRESHOLD/opt.ip_gain);
-      if (!vm.count("single-scale")) {
+      if (!opt.single_scale) {
         ScaledInterestPointDetector<LogInterestOperator> detector(interest_operator, opt.ip_per_tile);
         ip = detect_interest_points(pixel_cast<float>(image), detector, opt.ip_per_tile);
       } else {
@@ -343,7 +339,7 @@ int main(int argc, char** argv) {
       IntegralAutoGainDetector detector(opt.ip_per_tile);
       // Cast to float pixels as that is what the detector expects.  
       ip = detect_interest_points(vw::pixel_cast<float>(image), detector, opt.ip_per_tile);
-    } else if (detector_is_opencv) {
+    } else if (opt.detector_is_opencv) {
 
       OpenCvIpDetectorType ocv_type = OPENCV_IP_DETECTOR_TYPE_SIFT;
       if (opt.interest_operator == "brisk") {
@@ -359,7 +355,7 @@ int main(int argc, char** argv) {
       } else if (opt.interest_operator == "kaze") {
         ocv_type = OPENCV_IP_DETECTOR_TYPE_KAZE;
       }
-      OpenCvInterestPointDetector detector(ocv_type, opencv_normalize, describeInDetect, opt.ip_per_tile);
+      OpenCvInterestPointDetector detector(ocv_type, opt.per_tile_normalize, describeInDetect, opt.ip_per_tile);
       if (has_nodata)
         ip = detect_interest_points(pixel_cast<float>(masked_image), detector, opt.ip_per_tile);
       else
@@ -414,7 +410,7 @@ int main(int argc, char** argv) {
     }
 
     // If ASCII output was requested, write it out.  Otherwise stick with binary output.
-    if (vm.count("lowe")) {
+    if (opt.lowe) {
       vw_out() << "Writing output file " << file_prefix + ".key" << std::endl;
       write_lowe_ascii_ip_file(file_prefix + ".key", ip);
     } else {
@@ -436,6 +432,18 @@ int main(int argc, char** argv) {
     }
                          
   } // End loop through input files
+}
+
+int main(int argc, char *argv[]) {
+
+  Options opt;
+  try {
+    handle_arguments(argc, argv, opt);
+    if (opt.binary_to_txt)
+      binaryToTxt(opt);
+    else
+      findInterestPoints(opt);
+  } VW_STANDARD_CATCHES;
 
   return 0;
 }
