@@ -13,6 +13,7 @@ set(COMMON_LIBS VwCore VwMath VwFileIO VwImage VwCartography)
 add_library(VwToolsCommon STATIC Common.cc)
 target_link_libraries(VwToolsCommon ${COMMON_LIBS})
 add_dependencies(VwToolsCommon vw_date_config)
+target_compile_definitions(VwToolsCommon PRIVATE VW_DEPS_DIR="${ASP_DEPS_DIR}")
 list(APPEND COMMON_LIBS VwToolsCommon)
 
 # Converts a DEM to a simple color map

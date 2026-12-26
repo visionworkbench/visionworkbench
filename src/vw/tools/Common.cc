@@ -21,16 +21,54 @@
 #include <vw/vw_config.h>
 #include <vw/vw_date_config.h>
 
+#include <boost/dll.hpp>
+#include <boost/filesystem.hpp>
 #include <boost/version.hpp>
 #include <gdal_version.h>
 #include <omp.h>
 
+#include <cstdlib>
 #include <sstream>
 
 namespace po = boost::program_options;
+namespace fs = boost::filesystem;
 
 namespace vw {
 namespace tools {
+
+// Set an env var, or fail
+void setEnvVar(std::string const& var, std::string const& val) {
+  bool overwrite = true;
+  if (setenv(var.c_str(), val.c_str(), overwrite) != 0)
+    vw::vw_throw(vw::ArgumentErr() << "Failed to set environment variable: " << var
+                 << " to value: " << val << ".\n");
+}
+
+void setVwEnvVars() {
+
+  // The base of the install, as the program is in bin/ or libexec/. If it has
+  // no GDAL data, as for a dev build, use the dependencies directory.
+  std::string base_dir
+    = boost::dll::program_location().parent_path().parent_path().string();
+  if (!fs::exists(base_dir + "/share/gdal"))
+    base_dir = VW_DEPS_DIR;
+
+  // A missing dir is not an error, as GDAL and PROJ may find their data on
+  // their own. The GDAL plugins may be in lib/gdalplugins or lib.
+  if (fs::exists(base_dir + "/share/gdal")) {
+    setEnvVar("GDAL_DATA", base_dir + "/share/gdal");
+    setEnvVar("GDAL_DRIVER_PATH", base_dir + "/lib/gdalplugins:" + base_dir + "/lib");
+  }
+
+  if (fs::exists(base_dir + "/share/proj")) {
+    setEnvVar("PROJ_LIB", base_dir + "/share/proj");
+    setEnvVar("PROJ_DATA", base_dir + "/share/proj");
+  }
+
+  // Use the US English locale, as ASP does
+  setEnvVar("LC_ALL", "en_US.UTF-8");
+  setEnvVar("LANG", "en_US.UTF-8");
+}
 
 po::variables_map
 checkCommandLine(int argc, char *argv[], vw::GdalWriteOptions& opt,
@@ -48,6 +86,8 @@ checkCommandLine(int argc, char *argv[], vw::GdalWriteOptions& opt,
   ostr << "Usage: " << argv[0] << " " << usage_comment << "\n\n";
   ostr << "  [" << VW_PACKAGE_STRING << "]\n\n";
   usage_comment = ostr.str();
+
+  setVwEnvVars();
 
   // OpenCV turns on OpenMP dynamic adjustment when it loads, and then a loop on a
   // busy machine may get fewer threads than requested. Turn it off.

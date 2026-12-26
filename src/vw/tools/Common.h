@@ -60,6 +60,10 @@ namespace tools {
 
   VW_DEFINE_EXCEPTION(Usage, Exception);
 
+  // Set GDAL_DATA, GDAL_DRIVER_PATH, PROJ_LIB, and PROJ_DATA from the location
+  // of the program, or else from the dependencies directory set at build time
+  void setVwEnvVars();
+
   // Parse the command line, as in ASP. The options in public_options are shown
   // with --help. The options in all_public_options and positional_options are
   // parsed. Handles --help and --version, and applies the write options.
