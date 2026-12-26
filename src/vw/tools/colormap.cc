@@ -252,14 +252,16 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
     po::notify(vm);
   } catch (const po::error& e) {
     vw_throw(ArgumentErr() << "Error parsing input:\n\t"
-              << e.what() << general_options);
+              << e.what() << "\n\n" << general_options);
   }
 
   std::ostringstream usage;
   usage << "Usage: " << argv[0] << " [options] <input img> \n";
 
-  if (vm.count("help"))
-    vw_throw(ArgumentErr() << usage.str() << general_options);
+  if (vm.count("help")) {
+    vw::vw_out() << usage.str() << general_options << "\n";
+    exit(0);
+  }
   if (opt.input_file_name.empty())
     vw_throw(ArgumentErr() << "Missing input file!\n"
               << usage.str() << general_options);
@@ -319,12 +321,7 @@ int main(int argc, char *argv[]) {
     if (opt.draw_legend)
       save_legend(opt);
 
-  } catch (const ArgumentErr& e) {
-    vw_out() << e.what() << std::endl;
-    return 1;
-  } catch (const Exception& e) {
-    std::cerr << "Error: " << e.what() << std::endl;
-    return 1;
-  }
+  } VW_STANDARD_CATCHES;
+
   return 0;
 }

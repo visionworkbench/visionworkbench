@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -81,14 +81,16 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
     po::notify(vm);
   } catch (const po::error& e) {
     vw_throw(ArgumentErr() << "Error parsing input:\n\t"
-              << e.what() << general_options);
+              << e.what() << "\n\n" << general_options);
   }
 
-  if(vm.count("help"))
-    vw_throw(ArgumentErr() << general_options);
+  if (vm.count("help")) {
+    vw::vw_out() << general_options << "\n";
+    exit(0);
+  }
 
   if (vm.count("input-file") != 1)
-    vw_throw(ArgumentErr() << "Error: Must specify exactly one input file!\n\n" << general_options);
+    vw_throw(ArgumentErr() << "Must specify exactly one input file!\n\n" << general_options);
 
   if (opt.output_file_name.empty())
     opt.output_file_name =
@@ -110,13 +112,7 @@ int main(int argc, char *argv[]) {
                                opt.nodata_value, opt.blur_sigma,
                                opt.align_to_georef, opt);
 
-  } catch (const ArgumentErr& e) {
-    vw_out() << e.what() << std::endl;
-    return 1;
-  } catch (const Exception& e) {
-    vw_out() << e.what() << std::endl;
-    return 1;
-  }
+  } VW_STANDARD_CATCHES;
 
   return 0;
 }

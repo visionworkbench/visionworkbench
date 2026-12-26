@@ -57,7 +57,6 @@ using namespace vw;
 using std::string;
 using vw::tools::Usage;
 using std::cout;
-using std::cerr;
 using std::endl;
 
 // The single pixel type used throughout. This is a preview tool,
@@ -639,7 +638,7 @@ void do_mosaic(const Options& opt, const ProgressCallback *progress) {
   quadtree.generate(*progress);
 }
 
-int handle_options(int argc, char *argv[], Options& opt) {
+void handle_arguments(int argc, char *argv[], Options& opt) {
   po::options_description general_options(
     "Description: Turns georeferenced image(s) into a quadtree "
     "with geographical metadata\n\nGeneral options");
@@ -769,23 +768,21 @@ int handle_options(int argc, char *argv[], Options& opt) {
               .style(style).options(options).positional(p).run(), vm);
     po::notify(vm);
 
+    if (vm.count("help")) {
+      vw::vw_out() << usage.str() << "\n";
+      exit(0);
+    }
+
     opt.nodata_set = (vm.count("nodata") > 0);
     opt.user_scale = (!vm["pixel-scale"].defaulted() ||
                       !vm["pixel-offset"].defaulted());
 
     opt.validate();
   } catch (const po::error& e) {
-    cerr << usage.str() << endl
-         << "Failed to parse command line arguments:" << endl
-         << "\t" << e.what() << endl;
-    return false;
+    vw_throw(vw::ArgumentErr() << "Error parsing input:\n\t" << e.what() << "\n\n"
+             << usage.str());
   } catch (const Usage& e) {
-    const char* msg = e.what();
-    cerr << usage.str() << endl;
-    if (strlen(msg) > 0)
-      cerr << endl << "Invalid argument:" << endl
-           << "\t" << msg << endl;
-    return false;
+    vw_throw(vw::ArgumentErr() << e.what() << "\n\n" << usage.str());
   }
 
   opt.setVwSettingsFromOpt();
@@ -794,7 +791,6 @@ int handle_options(int argc, char *argv[], Options& opt) {
   boost::to_upper(opt.mode);
   boost::to_upper(opt.datum.type);
   boost::to_upper(opt.proj.type);
-  return true;
 }
 
 // Floating-point images have no natural range, so normalize them, unless
@@ -812,28 +808,15 @@ void set_auto_normalize(Options& opt) {
   }
 }
 
-int main(int argc, char **argv) {
-  Options opt;
-  if (!handle_options(argc, argv, opt))
-    return 1;
+int main(int argc, char *argv[]) {
 
+  Options opt;
   try {
+    handle_arguments(argc, argv, opt);
     set_auto_normalize(opt);
     TerminalProgressCallback tpc("image2qtree", "");
     do_mosaic(opt, &tpc);
-  } catch (const ArgumentErr& e) {
-    vw_out() << e.what() << "\n";
-    return 1;
-  } catch (const Exception& e) {
-    std::cerr << "\n\nVW Error: " << e.what() << "\n";
-    return 1;
-  } catch (const std::bad_alloc& e) {
-    std::cerr << "\n\nError: Ran out of Memory!\n";
-    return 1;
-  } catch (const std::exception& e) {
-    std::cerr << "\n\nError: " << e.what() << "\n";
-    return 1;
-  }
+  } VW_STANDARD_CATCHES;
 
   return 0;
 }
