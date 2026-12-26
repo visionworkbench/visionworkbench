@@ -98,7 +98,8 @@ GdalWriteOptionsDescription::GdalWriteOptionsDescription(GdalWriteOptions& opt,
     ("cache-size-mb", po::value(&opt.cache_size_mb)->default_value(1024),
      "Set the system cache size, in MB, for each process.")
     ("no-bigtiff",   po::bool_switch(&opt.no_bigtiff)->default_value(false),
-     "Tell GDAL to not create BigTiff files.")
+     "Do not create BigTIFF files. By default, BigTIFF is used only if the output "
+     "may exceed 4 GB.")
     ("tif-compress", po::value(&opt.tif_compress)->default_value("LZW"),
      "TIFF Compression method. [None, LZW, Deflate, Packbits]")
     ("cog",          po::bool_switch(&opt.cog)->default_value(false),

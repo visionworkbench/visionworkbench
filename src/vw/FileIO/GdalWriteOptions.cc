@@ -74,7 +74,7 @@ void GdalWriteOptions::setVwSettingsFromOpt() {
             << "\" is not a valid options for TIF_COMPRESS.");
   this->gdal_options["COMPRESS"] = this->tif_compress;
 
-  // Use BigTIFF only if needed, as many viewers cannot read it
+  // Use BigTIFF if the output may exceed 4 GB (IF_SAFER), unless --no-bigtiff is set
   this->gdal_options["BIGTIFF"] = this->no_bigtiff ? "NO" : "IF_SAFER";
   
 }
