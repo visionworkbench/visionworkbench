@@ -34,7 +34,7 @@
 #include <vw/FileIO/DiskImageIO.h>
 #include <vw/Cartography/GeoReference.h>
 #include <vw/Cartography/GeoReferenceUtils.h>
-#include <vw/tools/Common.h>
+#include <vw/tools/ProgramOptions.h>
 #include <vw/FileIO/FileUtils.h>
 #include <vw/FileIO/GdalWriteOptions.h>
 #include <vw/FileIO/GdalWriteOptionsDesc.h>

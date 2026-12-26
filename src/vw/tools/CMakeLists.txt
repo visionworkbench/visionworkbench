@@ -4,17 +4,13 @@
 # Define each of the tools to build
 
 
-# A few header files from this folder are used by ASP.
-INSTALL(FILES "Common.h"    DESTINATION include/vw/tools)
-
 set(COMMON_LIBS VwCore VwMath VwFileIO VwImage VwCartography)
 
-# Command-line parsing and other logic shared by the tools. Not installed.
-add_library(VwToolsCommon STATIC Common.cc)
-target_link_libraries(VwToolsCommon ${COMMON_LIBS})
-add_dependencies(VwToolsCommon vw_date_config)
-target_compile_definitions(VwToolsCommon PRIVATE VW_DEPS_DIR="${ASP_DEPS_DIR}")
-list(APPEND COMMON_LIBS VwToolsCommon)
+# Command-line parsing and the log file, shared by the tools. Not installed.
+add_library(VwToolsOptions STATIC ProgramOptions.cc)
+target_link_libraries(VwToolsOptions ${COMMON_LIBS})
+add_dependencies(VwToolsOptions vw_date_config)
+list(APPEND COMMON_LIBS VwToolsOptions)
 
 # Converts a DEM to a simple color map
 add_executable(colormap colormap.cc) 

@@ -35,7 +35,7 @@
 #include <vw/Cartography/GeoReferenceUtils.h>
 #include <vw/FileIO/GdalWriteOptions.h>
 #include <vw/FileIO/GdalWriteOptionsDesc.h>
-#include <vw/tools/Common.h>
+#include <vw/tools/ProgramOptions.h>
 
 #include <boost/program_options.hpp>
 #include <boost/filesystem/operations.hpp>

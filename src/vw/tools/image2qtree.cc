@@ -41,7 +41,7 @@
 #include <vw/Mosaic/KMLQuadTreeConfig.h>
 #include <vw/Mosaic/QuadTreeConfig.h>
 #include <vw/Mosaic/QuadTreeGenerator.h>
-#include <vw/tools/Common.h>
+#include <vw/tools/ProgramOptions.h>
 
 #include <boost/algorithm/string/trim.hpp>
 #include <boost/smart_ptr/shared_ptr.hpp>
@@ -55,9 +55,11 @@ namespace po = boost::program_options;
 
 using namespace vw;
 using std::string;
-using vw::tools::Usage;
 using std::cout;
 using std::endl;
+
+// An error in the command-line options
+VW_DEFINE_EXCEPTION(Usage, vw::Exception);
 
 // The single pixel type used throughout. This is a preview tool,
 // so uint8 RGBA is sufficient for all inputs.

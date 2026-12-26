@@ -34,7 +34,7 @@
 #include <vw/Camera/PinholeModel.h>
 #include <vw/Camera/LensDistortion.h>
 #include <vw/FileIO/FileUtils.h>
-#include <vw/tools/Common.h>
+#include <vw/tools/ProgramOptions.h>
 #include <vw/FileIO/GdalWriteOptions.h>
 #include <vw/FileIO/GdalWriteOptionsDesc.h>
 #include <vw/Cartography/GeoReferenceUtils.h>
