@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -21,11 +21,32 @@
 
 #include <vw/Image/ImageResource.h>
 #include <vw/Core/Exception.h>
+#include <vw/Core/Log.h>
 
 #include <boost/preprocessor.hpp>
 #include <boost/assign/list_of.hpp>
 #include <boost/algorithm/string/case_conv.hpp>
+#include <exception>
+#include <iostream>
 #include <map>
+#include <new>
+
+// The catch blocks at the end of main() in the VW tools. Each prints the error
+// and returns 1.
+#define VW_STANDARD_CATCHES                                    \
+  catch (const vw::ArgumentErr& e) {                           \
+    vw::vw_out() << "\n\nERROR: " << e.what() << "\n\n";       \
+    return 1;                                                  \
+  } catch (const vw::Exception& e) {                           \
+    std::cerr << "\n\nERROR: " << e.what() << "\n\n";          \
+    return 1;                                                  \
+  } catch (const std::bad_alloc& e) {                          \
+    std::cerr << "\n\nERROR: Ran out of memory!\n\n";          \
+    return 1;                                                  \
+  } catch (const std::exception& e) {                          \
+    std::cerr << "\n\nERROR: " << e.what() << "\n\n";          \
+    return 1;                                                  \
+  }
 
 //#define VW_PP_ELEM_TO_ELEM_STRING(s, data, elem) elem, BOOST_PP_STRINGIZE(elem)
 //#define VW_PP_ELEM_TO_STRING_ELEM(s, data, elem) BOOST_PP_STRINGIZE(elem), elem
