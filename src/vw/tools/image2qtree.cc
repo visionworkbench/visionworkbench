@@ -775,6 +775,9 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
   boost::to_upper(opt.mode);
   boost::to_upper(opt.datum.type);
   boost::to_upper(opt.proj.type);
+
+  // The log file is named after the output
+  vw::tools::logToFile(argc, argv, opt.output_file_name);
 }
 
 // Floating-point images have no natural range, so normalize them, unless

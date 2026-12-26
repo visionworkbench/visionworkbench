@@ -18,17 +18,22 @@
 #include <vw/tools/Common.h>
 #include <vw/Core/Exception.h>
 #include <vw/Core/Log.h>
+#include <vw/FileIO/FileUtils.h>
 #include <vw/vw_config.h>
 #include <vw/vw_date_config.h>
 
+#include <boost/date_time/posix_time/posix_time.hpp>
 #include <boost/dll.hpp>
 #include <boost/filesystem.hpp>
+#include <boost/shared_ptr.hpp>
 #include <boost/version.hpp>
 #include <gdal_version.h>
 #include <omp.h>
 
 #include <cstdlib>
+#include <fstream>
 #include <sstream>
+#include <unistd.h>
 
 namespace po = boost::program_options;
 namespace fs = boost::filesystem;
@@ -136,6 +141,78 @@ checkCommandLine(int argc, char *argv[], vw::GdalWriteOptions& opt,
   opt.setVwSettingsFromOpt();
 
   return vm;
+}
+
+// Append the output of a command to a file
+void runCmdAppToFile(std::string const& cmd, std::string const& file) {
+  std::string full_cmd = "echo '" + cmd + "' >> " + file;
+  int code = system(full_cmd.c_str());
+  full_cmd = cmd + " >> " + file + " 2>&1";
+  code = system(full_cmd.c_str());
+  full_cmd = "echo '' >> " + file;
+  code = system(full_cmd.c_str());
+  (void)code; // not all commands work on all machines
+}
+
+void logToFile(int argc, char *argv[], std::string const& out_prefix) {
+
+  if (out_prefix.empty())
+    vw::vw_throw(vw::ArgumentErr() << "Output prefix was not set.\n");
+
+  vw::create_out_dir(out_prefix);
+
+  // The name has the program, the time without the year, and the process id
+  std::string prog_name = fs::path(argv[0]).stem().string();
+  std::string timestamp
+    = boost::posix_time::to_iso_string(boost::posix_time::second_clock::local_time());
+  std::string clean_timestamp = timestamp.substr(4, 9);
+  clean_timestamp.replace(4, 1, 1, '-');
+  clean_timestamp.insert(2, 1, '-');
+  std::ostringstream os;
+  os << out_prefix << "-log-" << prog_name << "-" << clean_timestamp << "-"
+     << getpid() << ".txt";
+  std::string log_file = os.str();
+  vw::vw_out() << "Writing log: " << log_file << "\n";
+
+  std::ofstream lg(log_file.c_str());
+  lg << VW_PACKAGE_STRING << "\n";
+  lg << "Build ID: " << VW_COMMIT_ID << "\n\n";
+
+  // The command, with quotes around tokens having spaces
+  for (int s = 0; s < argc; s++) {
+    std::string token = std::string(argv[s]);
+    if (token == " ")
+      continue;
+    if (token.find(" ") != std::string::npos || token.find("\t") != std::string::npos)
+      token = '"' + token + '"';
+    lg << token + " ";
+  }
+  lg << "\n\n";
+  lg.close();
+
+  // System info. Not all commands work on all machines.
+  runCmdAppToFile("uname -a", log_file);
+  if (fs::exists("/proc/meminfo"))
+    runCmdAppToFile("cat /proc/meminfo 2>/dev/null | grep MemTotal", log_file);
+  if (fs::exists("/proc/cpuinfo"))
+    runCmdAppToFile("cat /proc/cpuinfo 2>/dev/null | tail -n 25", log_file);
+  runCmdAppToFile("sysctl -a hw 2>/dev/null | grep -E \"ncpu|byteorder|memsize|"
+                  "cpufamily|cachesize|mmx|sse|machine|model\" | grep -v ipv6",
+                  log_file);
+
+  // Save the current .vwrc
+  char * home_ptr = getenv("HOME");
+  if (home_ptr) {
+    std::string vwrc = std::string(home_ptr) + "/.vwrc";
+    if (fs::exists(vwrc))
+      runCmdAppToFile("cat " + vwrc + " 2>/dev/null", log_file);
+  }
+
+  // Copy the console output to the log file, except the progress bar
+  boost::shared_ptr<vw::LogInstance> current_log(new vw::LogInstance(log_file));
+  current_log->rule_set() = vw::vw_log().console_log().rule_set();
+  current_log->rule_set().add_rule(0, "*.progress");
+  vw::vw_log().add(current_log);
 }
 
 }} // namespace vw::tools

@@ -301,6 +301,9 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
   if (opt.image_paths.size() != opt.vwip_paths.size())
     vw_throw(vw::ArgumentErr() << "Must have as many .vwip files as images.\n\n"
              << usage << general_options);
+
+  if (!opt.output_prefix.empty())
+    vw::tools::logToFile(argc, argv, opt.output_prefix);
 }
 
 // Convert a match file between the binary and text formats. The read and write

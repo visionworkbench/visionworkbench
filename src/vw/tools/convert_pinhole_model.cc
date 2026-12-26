@@ -40,6 +40,7 @@
 // in RPC distortion optimizing very small coefficients.
 
 #include <boost/program_options.hpp>
+#include <boost/filesystem.hpp>
 namespace po = boost::program_options;
 
 using namespace vw;
@@ -142,6 +143,11 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
 
   if (opt.penalty_weight > 0.0 && opt.output_model_type != "RPC")
     vw_out() << "Warning: Penalty weight is only used when the output model is RPC.\n";
+
+  // The log file is named after the output file
+  std::string out_prefix
+    = boost::filesystem::path(opt.output_file_name).replace_extension("").string();
+  vw::tools::logToFile(argc, argv, out_prefix);
 }
 
 // Fit a pinhole model to the input camera and write it

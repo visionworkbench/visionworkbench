@@ -96,6 +96,10 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
       fs::path(opt.input_file_name).replace_extension().string() + "_HILLSHADE.tif";
 
   create_out_dir(opt.output_file_name);
+
+  // The log file is named after the output file
+  std::string out_prefix = fs::path(opt.output_file_name).replace_extension("").string();
+  vw::tools::logToFile(argc, argv, out_prefix);
 }
 
 int main(int argc, char *argv[]) {

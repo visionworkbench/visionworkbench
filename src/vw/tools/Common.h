@@ -78,6 +78,10 @@ namespace tools {
                    bool allow_unregistered,
                    std::vector<std::string> & unregistered);
 
+  // Write a log file with the version, the command, and the system info, named
+  // from the output prefix, and copy the console output to it
+  void logToFile(int argc, char *argv[], std::string const& out_prefix);
+
 /*
 namespace detail {
 
