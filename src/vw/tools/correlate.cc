@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -57,8 +57,6 @@ int main(int argc, char *argv[]) {
   int32 xkernel, ykernel;
   int   lrthresh;
   int   min_lr_level;
-  int   nThreads;
-  int   tile_size;
   int   collar_size;
   int   sgm_filter_size;
   int   max_pyramid_levels;
@@ -73,7 +71,6 @@ int main(int argc, char *argv[]) {
 
   po::options_description general_options("Options");
   general_options.add_options()
-    ("help,h", "Display this help message")
     ("left",       po::value(&left_file_name),                 "Explicitly specify the \"left\" input file")
     ("right",      po::value(&right_file_name),                "Explicitly specify the \"right\" input file")
     ("log",        po::value(&log)->default_value(1.4),        "Apply LOG filter with the given sigma, or 0 to disable")
@@ -92,8 +89,6 @@ int main(int argc, char *argv[]) {
                     "Choose the stereo algorithm: 0=BM, 1=SGM, 2=MGM, 3=FinalMGM")
     //("affine-subpix", "Enable affine adaptive sub-pixel correlation (slower, but more accurate)") // TODO: Unused!
     ("blob-filter-area",   po::value(&blob_filter_area)->default_value(0),     "Filter blobs of this size.")
-    ("threads",            po::value(&nThreads)->default_value(0),    "Manually specify the number of threads")
-    ("tile-size",          po::value(&tile_size)->default_value(0),   "Manually specify the tile size")
     ("collar-size",        po::value(&collar_size)->default_value(0), "Specify a collar size")
     ("max-mem-GB",         po::value(&mem_limit_gb)->default_value(0), "Specify the maximum memory size")
     ("sgm-filter-size",    po::value(&sgm_filter_size)->default_value(0), "Filter SGM subpixel results with this size")
@@ -122,7 +117,7 @@ int main(int argc, char *argv[]) {
 
   if (vm.count("help")) {
     vw_out() << general_options << std::endl;
-    return 1;
+    exit(0);
   }
 
   opt.setVwSettingsFromOpt();
@@ -133,10 +128,9 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-  if (nThreads > 0)
-    vw::vw_settings().set_default_num_threads(nThreads);
-  if (tile_size > 0)
-    vw::vw_settings().set_default_tile_size(tile_size);
+  // The number of threads is set by setVwSettingsFromOpt()
+  if (!vm["tile-size"].defaulted())
+    vw::vw_settings().set_default_tile_size(opt.raster_tile_size[0]);
 
   // If the user provided a match file, use it to align the images.
   bool matches_as_txt = false;
