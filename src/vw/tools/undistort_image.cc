@@ -372,7 +372,7 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
     vw_throw(vw::ArgumentErr() << "Must specify exactly one image file and one camera file!\n\n"
              << general_options);
 
-  opt.output_nodata_value_was_set = vm.count("output-nodata-value");
+  opt.output_nodata_value_was_set = !vm["output-nodata-value"].defaulted();
 
   if (opt.input_file_name.empty() || opt.camera_file_name.empty() ||
       opt.output_file_name.empty())
