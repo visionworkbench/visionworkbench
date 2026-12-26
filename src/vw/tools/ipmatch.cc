@@ -347,12 +347,11 @@ void matchAllPairs(Options const& opt) {
 
       std::vector<InterestPoint> matched_ip1, matched_ip2;
 
-      //std::cout << "IP1 --> \n";
-      for (size_t k=0; k<ip1.size(); k++) {
-      //  std::cout << ip1[i].to_string() << "\n";  
-        ip1[j].polarity = false; // HACK
-        ip2[j].polarity = false;
-      }
+      // Do not use the polarity for matching
+      for (size_t k = 0; k < ip1.size(); k++)
+        ip1[k].polarity = false;
+      for (size_t k = 0; k < ip2.size(); k++)
+        ip2[k].polarity = false;
 
       vw_out() << "Using distance metric: " << opt.distance_metric_in << std::endl;
       if (!opt.non_flann) {
