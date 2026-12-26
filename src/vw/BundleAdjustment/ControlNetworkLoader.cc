@@ -518,6 +518,9 @@ bool vw::build_control_network(bool triangulate_control_points,
         int j;
         while ((j = next_file.fetch_add(1)) < chunk) {
           try {
+            // A pair with no matches has no match file, so it is skipped
+            if (!fs::exists(mf_vec[base + j].second))
+              continue;
             vw::read_match_file(mf_vec[base + j].second, loaded[j].ip1, loaded[j].ip2,
                                 matches_as_txt);
           } catch (std::exception const& e) {

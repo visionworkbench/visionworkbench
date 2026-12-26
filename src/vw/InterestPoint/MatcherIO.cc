@@ -423,11 +423,11 @@ void read_binary_match_file(std::string match_file,
   std::ifstream f;
   f.open(match_file.c_str(), std::ios::binary | std::ios::in);
 
-  // Allow match files to not exist. That because we do not write empty match files.
+  // Empty match files are not written, so a caller that may see a missing file
+  // must check for it before reading
   if (!f.is_open())
-      return;
+    vw::vw_throw(vw::IOErr() << "Cannot open match file: " << match_file << "\n");
 
-  // But if the file exists, we must be able to read from it
   uint64 size1 = 0, size2 = 0;
   if (f)
     f.read((char*)&size1, sizeof(uint64));

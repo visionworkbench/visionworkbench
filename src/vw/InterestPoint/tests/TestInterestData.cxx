@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -74,6 +74,14 @@ TEST(InterestData, MATCH_IO_Loop) {
 
   ASSERT_EQ(5u, result1.size());
   ASSERT_EQ(5u, result2.size());
+
+  // A missing match file fails
+  EXPECT_THROW(read_binary_match_file("no_such_file.match", result1, result2),
+               vw::IOErr);
+  EXPECT_THROW(read_match_file("no_such_file.txt", result1, result2, true),
+               vw::IOErr);
+  read_binary_match_file(match_file, result1, result2);
+
   std::vector<InterestPoint>::iterator ip1iter = ip1.begin(),
     ip2iter = ip2.begin();
   for (uint32 i = 0; i < 5; i++) {
