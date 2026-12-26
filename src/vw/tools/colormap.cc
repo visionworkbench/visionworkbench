@@ -242,29 +242,17 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
   po::positional_options_description positional_desc;
   positional_desc.add("input-file", 1);
 
-  po::options_description all_options;
-  all_options.add(general_options).add(positional);
+  std::string usage("[options] <input img>");
+  bool allow_unregistered = false;
+  std::vector<std::string> unregistered;
+  po::variables_map vm
+    = vw::tools::checkCommandLine(argc, argv, opt, general_options, general_options,
+                                  positional, positional_desc, usage,
+                                  allow_unregistered, unregistered);
 
-  po::variables_map vm;
-  try {
-    po::store(po::command_line_parser(argc, argv).options(all_options)
-              .positional(positional_desc).run(), vm);
-    po::notify(vm);
-  } catch (const po::error& e) {
-    vw_throw(ArgumentErr() << "Error parsing input:\n\t"
-              << e.what() << "\n\n" << general_options);
-  }
-
-  std::ostringstream usage;
-  usage << "Usage: " << argv[0] << " [options] <input img> \n";
-
-  if (vm.count("help")) {
-    vw::vw_out() << usage.str() << general_options << "\n";
-    exit(0);
-  }
   if (opt.input_file_name.empty())
-    vw_throw(ArgumentErr() << "Missing input file!\n"
-              << usage.str() << general_options);
+    vw_throw(ArgumentErr() << "Missing input file!\n\n"
+              << usage << general_options);
   if (vm.count("moon")) {
     opt.min_val = -8499;
     opt.max_val = 10208;
@@ -282,7 +270,6 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
   if (opt.shaded_relief_file_name != "" && opt.hillshade) 
     vw_throw(ArgumentErr() << "Cannot use both --shaded-relief-file and --hillshade.\n");
 
-  opt.setVwSettingsFromOpt();
   create_out_dir(opt.output_file_name);
 }
 

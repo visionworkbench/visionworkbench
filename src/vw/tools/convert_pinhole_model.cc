@@ -56,13 +56,8 @@ struct Options: vw::GdalWriteOptions {
 
 void handle_arguments(int argc, char *argv[], Options& opt) {
 
-  po::options_description general_options
-  ("Usage: convert_pinhole_model [options] <input image> <camera model> ""\n\nOptions");
+  po::options_description general_options("Options");
   general_options.add_options()
-    ("input-file", po::value<std::string>(&opt.image_file_name), 
-     "Explicitly specify the input file.")
-    ("camera-file", po::value<std::string>(&opt.camera_file_name), 
-     "Explicitly specify the camera file.")
     ("sample-spacing", po::value(&opt.sample_spacing)->default_value(0),    
      "Pick one out of this many consecutive pixels to sample. if not specified, it will "
      "be auto-computed.")
@@ -83,27 +78,26 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
      "space, unless the input image file is provided.");
 
   general_options.add(vw::GdalWriteOptionsDescription(opt));
-  
-  po::positional_options_description p;
-  p.add("input-file",  1);
-  p.add("camera-file", 1);
 
-  po::variables_map vm;
-  try {
-    po::store(po::command_line_parser(argc, argv).options(general_options).positional(p).run(), vm);
-    po::notify(vm);
-  } catch (const po::error& e) {
-    vw_throw(vw::ArgumentErr() << "Error parsing input:\n\t" << e.what() << "\n\n"
-             << general_options);
-  }
+  po::options_description positional("");
+  positional.add_options()
+    ("input-file", po::value<std::string>(&opt.image_file_name),
+     "Explicitly specify the input file.")
+    ("camera-file", po::value<std::string>(&opt.camera_file_name),
+     "Explicitly specify the camera file.");
 
-  if (vm.count("help")) {
-    vw::vw_out() << general_options << "\n";
-    exit(0);
-  }
+  po::positional_options_description positional_desc;
+  positional_desc.add("input-file",  1);
+  positional_desc.add("camera-file", 1);
 
-  // This must happen after the options are parsed
-  opt.setVwSettingsFromOpt();
+  std::string usage("[options] <input image> <camera model>");
+  bool allow_unregistered = false;
+  std::vector<std::string> unregistered;
+  po::variables_map vm
+    = vw::tools::checkCommandLine(argc, argv, opt, general_options, general_options,
+                                  positional, positional_desc, usage,
+                                  allow_unregistered, unregistered);
+
   create_out_dir(opt.output_file_name);
 
   // Parse the image size from a string
@@ -135,16 +129,16 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
     if ((vm.count("input-file") != 1) || (vm.count("camera-file") != 1))
       vw_throw(vw::ArgumentErr() << "Must specify exactly one image file and one camera "
                << "file. At least provide the image size via the provided option "
-               << "if not the image itself.\n\n" << general_options);
+               << "if not the image itself.\n\n" << usage << general_options);
   }
 
   if (opt.rpc_degree <= 0)
     vw_throw(vw::ArgumentErr() << "The RPC degree must be positive.\n\n"
-             << general_options);
+             << usage << general_options);
 
   if (opt.penalty_weight < 0.0)
     vw_throw(vw::ArgumentErr() << "The penalty weight must be non-negative.\n\n"
-             << general_options);
+             << usage << general_options);
 
   if (opt.penalty_weight > 0.0 && opt.output_model_type != "RPC")
     vw_out() << "Warning: Penalty weight is only used when the output model is RPC.\n";

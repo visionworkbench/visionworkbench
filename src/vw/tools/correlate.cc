@@ -35,6 +35,7 @@
 #include <vw/Cartography/GeoReferenceUtils.h>
 #include <vw/FileIO/GdalWriteOptions.h>
 #include <vw/FileIO/GdalWriteOptionsDesc.h>
+#include <vw/tools/Common.h>
 
 #include <boost/program_options.hpp>
 #include <boost/filesystem/operations.hpp>
@@ -99,28 +100,21 @@ int main(int argc, char *argv[]) {
     ;
 
   general_options.add(vw::GdalWriteOptionsDescription(opt));
-  
-  po::positional_options_description p;
-  p.add("left", 1);
-  p.add("right", 1);
 
+  po::options_description positional("");
+  po::positional_options_description positional_desc;
+  positional_desc.add("left", 1);
+  positional_desc.add("right", 1);
+
+  std::string usage("[options] <left image> <right image>");
+  bool allow_unregistered = false;
+  std::vector<std::string> unregistered;
   po::variables_map vm;
   try {
-    po::store(po::command_line_parser(argc, argv).options(general_options).positional(p).run(), vm);
-    po::notify(vm);
-  } catch (const po::error& e) {
-    std::cout << "An error occurred while parsing command line arguments.\n";
-    std::cout << "\t" << e.what() << "\n\n";
-    std::cout << general_options << std::endl;
-    return 1;
-  }
-
-  if (vm.count("help")) {
-    vw_out() << general_options << std::endl;
-    exit(0);
-  }
-
-  opt.setVwSettingsFromOpt();
+    vm = vw::tools::checkCommandLine(argc, argv, opt, general_options, general_options,
+                                     positional, positional_desc, usage,
+                                     allow_unregistered, unregistered);
+  } VW_STANDARD_CATCHES;
 
   if(vm.count("left") != 1 || vm.count("right") != 1) {
     vw_out() << "Error: Must specify one (and only one) left and right input file!" << std::endl;

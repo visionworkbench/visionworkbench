@@ -9,8 +9,14 @@ INSTALL(FILES "Common.h"    DESTINATION include/vw/tools)
 
 set(COMMON_LIBS VwCore VwMath VwFileIO VwImage VwCartography)
 
+# Command-line parsing and other logic shared by the tools. Not installed.
+add_library(VwToolsCommon STATIC Common.cc)
+target_link_libraries(VwToolsCommon ${COMMON_LIBS})
+add_dependencies(VwToolsCommon vw_date_config)
+list(APPEND COMMON_LIBS VwToolsCommon)
+
 # Converts a DEM to a simple color map
-add_executable(colormap colormap.cc Common.h Common.cc) 
+add_executable(colormap colormap.cc) 
 target_link_libraries(colormap ${COMMON_LIBS}) 
 install(TARGETS colormap DESTINATION bin)
 
@@ -25,7 +31,7 @@ target_link_libraries(correlate ${COMMON_LIBS} VwStereo VwInterestPoint)
 install(TARGETS correlate DESTINATION bin)
 
 # Converts a DEM to a simple shaded-relief map
-add_executable(hillshade hillshade.cc Common.h Common.cc)
+add_executable(hillshade hillshade.cc)
 target_link_libraries(hillshade ${COMMON_LIBS})
 install(TARGETS hillshade DESTINATION bin)
 

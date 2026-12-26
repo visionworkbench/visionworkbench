@@ -113,35 +113,20 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
 
   general_options.add(vw::GdalWriteOptionsDescription(opt));
 
-  po::options_description hidden_options("");
-  hidden_options.add_options()
+  po::options_description positional("");
+  positional.add_options()
     ("input-files", po::value(&opt.input_file_names));
 
-  po::options_description options("Allowed options");
-  options.add(general_options).add(hidden_options);
+  po::positional_options_description positional_desc;
+  positional_desc.add("input-files", -1);
 
-  po::positional_options_description p;
-  p.add("input-files", -1);
-
-  std::ostringstream usage;
-  usage << "Usage: ipfind [options] <images>\n\n";
-  usage << general_options << std::endl;
-
-  po::variables_map vm;
-  try {
-    po::store(po::command_line_parser(argc, argv).options(options).positional(p).run(), vm);
-    po::notify(vm);
-  } catch (const po::error& e) {
-    vw_throw(vw::ArgumentErr() << "Error parsing input:\n\t" << e.what() << "\n\n"
-             << usage.str());
-  }
-
-  opt.setVwSettingsFromOpt();
-
-  if (vm.count("help")) {
-    vw::vw_out() << usage.str();
-    exit(0);
-  }
+  std::string usage("[options] <images>");
+  bool allow_unregistered = false;
+  std::vector<std::string> unregistered;
+  po::variables_map vm
+    = vw::tools::checkCommandLine(argc, argv, opt, general_options, general_options,
+                                  positional, positional_desc, usage,
+                                  allow_unregistered, unregistered);
 
   if (opt.binary_to_txt) {
     if (opt.input_file_names.size() != 2)
@@ -152,10 +137,11 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
 
   if (opt.input_file_names.size() < 1)
     vw_throw(vw::ArgumentErr() << "Must specify at least one input file!\n\n"
-             << usage.str());
+             << usage << general_options);
 
   if (opt.nodata_radius < 1)
-    vw_throw(vw::ArgumentErr() << "nodata-radius must be >= 1!\n\n" << usage.str());
+    vw_throw(vw::ArgumentErr() << "nodata-radius must be >= 1!\n\n"
+             << usage << general_options);
 
   if (opt.normalize)
     vw::vw_out() << "The --normalize option is obsolete. Normalization is always performed.\n";

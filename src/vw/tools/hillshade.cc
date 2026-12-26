@@ -50,10 +50,8 @@ struct Options : vw::GdalWriteOptions {
 };
 
 void handle_arguments(int argc, char *argv[], Options& opt) {
-  po::options_description general_options("Description: Outputs image of a DEM lighted as specified\n\nUsage: hillshade [options] <input file> \n\nOptions");
+  po::options_description general_options("Options");
   general_options.add_options()
-    ("input-file", po::value(&opt.input_file_name),
-     "Explicitly specify the input file")
     ("output-file,o", po::value(&opt.output_file_name),
      "Specify the output file")
     ("azimuth,a", po::value(&opt.azimuth)->default_value(300),
@@ -72,32 +70,31 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
 
   general_options.add(vw::GdalWriteOptionsDescription(opt));
 
-  po::positional_options_description p;
-  p.add("input-file", 1);
+  po::options_description positional("");
+  positional.add_options()
+    ("input-file", po::value(&opt.input_file_name),
+     "Explicitly specify the input file");
 
-  po::variables_map vm;
-  try {
-    po::store(po::command_line_parser(argc, argv).options(general_options).positional(p).run(), vm);
-    po::notify(vm);
-  } catch (const po::error& e) {
-    vw_throw(ArgumentErr() << "Error parsing input:\n\t"
-              << e.what() << "\n\n" << general_options);
-  }
+  po::positional_options_description positional_desc;
+  positional_desc.add("input-file", 1);
 
-  if (vm.count("help")) {
-    vw::vw_out() << general_options << "\n";
-    exit(0);
-  }
+  std::string usage("[options] <input file>\n\n"
+                    "Outputs an image of a DEM lighted as specified.");
+  bool allow_unregistered = false;
+  std::vector<std::string> unregistered;
+  po::variables_map vm
+    = vw::tools::checkCommandLine(argc, argv, opt, general_options, general_options,
+                                  positional, positional_desc, usage,
+                                  allow_unregistered, unregistered);
 
   if (vm.count("input-file") != 1)
-    vw_throw(ArgumentErr() << "Must specify exactly one input file!\n\n" << general_options);
+    vw_throw(ArgumentErr() << "Must specify exactly one input file!\n\n"
+             << usage << general_options);
 
   if (opt.output_file_name.empty())
     opt.output_file_name =
       fs::path(opt.input_file_name).replace_extension().string() + "_HILLSHADE.tif";
 
-  opt.setVwSettingsFromOpt();
-  
   create_out_dir(opt.output_file_name);
 }
 

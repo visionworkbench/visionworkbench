@@ -22,7 +22,9 @@
 #include <vw/Image/ImageResource.h>
 #include <vw/Core/Exception.h>
 #include <vw/Core/Log.h>
+#include <vw/FileIO/GdalWriteOptions.h>
 
+#include <boost/program_options.hpp>
 #include <boost/preprocessor.hpp>
 #include <boost/assign/list_of.hpp>
 #include <boost/algorithm/string/case_conv.hpp>
@@ -30,6 +32,8 @@
 #include <iostream>
 #include <map>
 #include <new>
+#include <string>
+#include <vector>
 
 // The catch blocks at the end of main() in the VW tools. Each prints the error
 // and returns 1.
@@ -55,6 +59,21 @@ namespace vw {
 namespace tools {
 
   VW_DEFINE_EXCEPTION(Usage, Exception);
+
+  // Parse the command line, as in ASP. The options in public_options are shown
+  // with --help. The options in all_public_options and positional_options are
+  // parsed. Handles --help and --version, and applies the write options.
+  boost::program_options::variables_map
+  checkCommandLine(int argc, char *argv[], vw::GdalWriteOptions& opt,
+                   boost::program_options::options_description const& public_options,
+                   boost::program_options::options_description const& all_public_options,
+                   boost::program_options::options_description const& positional_options,
+                   boost::program_options::positional_options_description const&
+                   positional_desc,
+                   std::string & usage_comment,
+                   bool allow_unregistered,
+                   std::vector<std::string> & unregistered);
+
 /*
 namespace detail {
 

@@ -334,12 +334,8 @@ void do_work_all_channels(Options const& opt) {
 
 void handle_arguments(int argc, char *argv[], Options& opt) {
 
-  po::options_description general_options("Usage: undistort_image [options] <input image> <camera model> -o <output image>\n\nOptions");
+  po::options_description general_options("Options");
   general_options.add_options()
-    ("input-file",    po::value<std::string>(&opt.input_file_name), 
-                      "Explicitly specify the input file")
-    ("camera-file",    po::value<std::string>(&opt.camera_file_name), 
-                      "Explicitly specify the camera file")
     ("output-file,o", po::value<std::string>(&opt.output_file_name), 
      "Specify the output file")
     ("output-nodata-value", po::value(&opt.output_nodata_value)->default_value(-std::numeric_limits<float>::max()),
@@ -347,36 +343,36 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
     ("interpolation-method",  po::value<std::string>(&opt.interpolation_method)->default_value("bilinear"), "Interpolation method. Options: bilinear, bicubic. Default: bilinear.");
 
   general_options.add(vw::GdalWriteOptionsDescription(opt));
-  
-  po::positional_options_description p;
-  p.add("input-file", 1);
-  p.add("camera-file", 1);
 
-  po::variables_map vm;
-  try {
-    po::store(po::command_line_parser(argc, argv).options(general_options).positional(p).run(), vm);
-    po::notify(vm);
-  } catch (const po::error& e) {
-    vw_throw(vw::ArgumentErr() << "Error parsing input:\n\t" << e.what() << "\n\n"
-             << general_options);
-  }
+  po::options_description positional("");
+  positional.add_options()
+    ("input-file",  po::value<std::string>(&opt.input_file_name),
+     "Explicitly specify the input file")
+    ("camera-file", po::value<std::string>(&opt.camera_file_name),
+     "Explicitly specify the camera file");
 
-  opt.setVwSettingsFromOpt();
+  po::positional_options_description positional_desc;
+  positional_desc.add("input-file", 1);
+  positional_desc.add("camera-file", 1);
 
-  if (vm.count("help")) {
-    vw::vw_out() << general_options << "\n";
-    exit(0);
-  }
+  std::string usage("[options] <input image> <camera model> -o <output image>");
+  bool allow_unregistered = false;
+  std::vector<std::string> unregistered;
+  po::variables_map vm
+    = vw::tools::checkCommandLine(argc, argv, opt, general_options, general_options,
+                                  positional, positional_desc, usage,
+                                  allow_unregistered, unregistered);
 
   if ((vm.count("input-file") != 1) || (vm.count("camera-file") != 1))
-    vw_throw(vw::ArgumentErr() << "Must specify exactly one image file and one camera file!\n\n"
-             << general_options);
+    vw_throw(vw::ArgumentErr() << "Must specify exactly one image file and one camera "
+             << "file!\n\n" << usage << general_options);
 
   opt.output_nodata_value_was_set = !vm["output-nodata-value"].defaulted();
 
   if (opt.input_file_name.empty() || opt.camera_file_name.empty() ||
       opt.output_file_name.empty())
-    vw_throw(vw::ArgumentErr() << "Not all inputs were specified.\n" << general_options << "\n");
+    vw_throw(vw::ArgumentErr() << "Not all inputs were specified.\n\n"
+             << usage << general_options);
 
   if (opt.interpolation_method != "bilinear" && opt.interpolation_method != "bicubic")
     vw_throw(vw::ArgumentErr() << "Unknown interpolation method: "

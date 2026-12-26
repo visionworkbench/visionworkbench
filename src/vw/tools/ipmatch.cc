@@ -234,34 +234,21 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
     ;
 
   general_options.add(vw::GdalWriteOptionsDescription(opt));
-  
-  po::options_description hidden_options("");
-  hidden_options.add_options()
-    ("input-files", po::value<std::vector<std::string> >(&opt.input_file_names));
 
-  po::options_description options("Allowed options");
-  options.add(general_options).add(hidden_options);
+  po::options_description positional("");
+  positional.add_options()
+    ("input-files", po::value<std::vector<std::string>>(&opt.input_file_names));
 
-  po::positional_options_description p;
-  p.add("input-files", -1);
+  po::positional_options_description positional_desc;
+  positional_desc.add("input-files", -1);
 
-  std::ostringstream usage;
-  usage << "Usage: " << argv[0] << " [options] <image files> <vwip files>\n\n";
-  usage << general_options << std::endl;
-
-  po::variables_map vm;
-  try {
-    po::store(po::command_line_parser(argc, argv).options(options).positional(p).run(), vm);
-    po::notify(vm);
-  } catch (const po::error& e) {
-    vw_throw(vw::ArgumentErr() << "Error parsing input:\n\t" << e.what() << "\n\n"
-             << usage.str());
-  }
-
-  if (vm.count("help")) {
-    vw::vw_out() << usage.str();
-    exit(0);
-  }
+  std::string usage("[options] <image files> <vwip files>");
+  bool allow_unregistered = false;
+  std::vector<std::string> unregistered;
+  po::variables_map vm
+    = vw::tools::checkCommandLine(argc, argv, opt, general_options, general_options,
+                                  positional, positional_desc, usage,
+                                  allow_unregistered, unregistered);
 
   // Convert between binary and text match file formats
   if (opt.binary_to_txt || opt.txt_to_binary) {
@@ -277,13 +264,11 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
   if (opt.merge_match_files)
     return;
 
-  opt.setVwSettingsFromOpt();
-
   opt.distance_metric = opt.distance_metric_in;
   boost::algorithm::to_lower(opt.distance_metric);
   if ((opt.distance_metric != "l2") && (opt.distance_metric != "hamming"))
     vw_throw(vw::ArgumentErr() << "Did not recognize the distance metric.\n\n"
-             << usage.str());
+             << usage << general_options);
 
   if (opt.ransac_constraint != "similarity" && opt.ransac_constraint != "homography" &&
       opt.ransac_constraint != "fundamental" && opt.ransac_constraint != "none")
@@ -301,7 +286,7 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
 
   if (opt.image_paths.size() < 2)
     vw_throw(vw::ArgumentErr() << "Must specify at least two image files.\n\n"
-             << usage.str());
+             << usage << general_options);
 
   // Auto-fill the .vwip files if not provided. Shorten the name if needed to
   // fit the file system limit, the same way ipfind does. See the match file
@@ -315,7 +300,7 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
 
   if (opt.image_paths.size() != opt.vwip_paths.size())
     vw_throw(vw::ArgumentErr() << "Must have as many .vwip files as images.\n\n"
-             << usage.str());
+             << usage << general_options);
 }
 
 // Convert a match file between the binary and text formats. The read and write

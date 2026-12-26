@@ -639,9 +639,7 @@ void do_mosaic(const Options& opt, const ProgressCallback *progress) {
 }
 
 void handle_arguments(int argc, char *argv[], Options& opt) {
-  po::options_description general_options(
-    "Description: Turns georeferenced image(s) into a quadtree "
-    "with geographical metadata\n\nGeneral options");
+  po::options_description general_options("General options");
   general_options.add_options()
     ("output-name,o", po::value(&opt.output_file_name),
      "Specify the base output directory");
@@ -746,46 +744,32 @@ void handle_arguments(int argc, char *argv[], Options& opt) {
   hidden_options.add_options()
     ("input-file", po::value(&opt.input_files));
 
-  po::options_description options("Allowed options");
-  options.add(general_options).add(input_options)
-    .add(projection_options).add(output_options).add(hidden_options);
+  po::options_description public_options("");
+  public_options.add(general_options).add(input_options)
+    .add(output_options).add(projection_options);
 
-  po::positional_options_description p;
-  p.add("input-file", -1);
+  po::positional_options_description positional_desc;
+  positional_desc.add("input-file", -1);
 
-  std::ostringstream usage;
-  usage << "Usage: image2qtree [options] <filename>..." << endl << endl;
-  usage << general_options    << endl;
-  usage << input_options      << endl;
-  usage << output_options     << endl;
-  usage << projection_options << endl;
+  std::string usage("[options] <filename>...\n\n"
+                    "Turns georeferenced image(s) into a quadtree with geographical "
+                    "metadata.");
+  bool allow_unregistered = false;
+  std::vector<std::string> unregistered;
+  po::variables_map vm
+    = vw::tools::checkCommandLine(argc, argv, opt, public_options, public_options,
+                                  hidden_options, positional_desc, usage,
+                                  allow_unregistered, unregistered);
+
+  opt.nodata_set = (vm.count("nodata") > 0);
+  opt.user_scale = (!vm["pixel-scale"].defaulted() ||
+                    !vm["pixel-offset"].defaulted());
 
   try {
-    namespace ps = po::command_line_style;
-    int style = ps::unix_style & ~ps::allow_guessing;
-    po::variables_map vm;
-    po::store(po::command_line_parser(argc, argv)
-              .style(style).options(options).positional(p).run(), vm);
-    po::notify(vm);
-
-    if (vm.count("help")) {
-      vw::vw_out() << usage.str() << "\n";
-      exit(0);
-    }
-
-    opt.nodata_set = (vm.count("nodata") > 0);
-    opt.user_scale = (!vm["pixel-scale"].defaulted() ||
-                      !vm["pixel-offset"].defaulted());
-
     opt.validate();
-  } catch (const po::error& e) {
-    vw_throw(vw::ArgumentErr() << "Error parsing input:\n\t" << e.what() << "\n\n"
-             << usage.str());
   } catch (const Usage& e) {
-    vw_throw(vw::ArgumentErr() << e.what() << "\n\n" << usage.str());
+    vw_throw(vw::ArgumentErr() << e.what() << "\n\n" << usage << public_options);
   }
-
-  opt.setVwSettingsFromOpt();
 
   // Make sure all these string parameters are upper case
   boost::to_upper(opt.mode);
