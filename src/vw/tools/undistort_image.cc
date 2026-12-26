@@ -51,16 +51,13 @@ using namespace vw;
 using vw::PinholeModel;
 using vw::LensDistortion;
 
-// Global variables, to make it easier to invoke the function do_work
-// with many channels and channel types.
-
-// TODO(oalexan1): Make all options below use the Options structure
-struct Options: vw::GdalWriteOptions {};
-
-std::string input_file_name, output_file_name, camera_file_name;
-double output_nodata_value = -std::numeric_limits<float>::max();
-bool output_nodata_value_was_set = false;
-std::string interpolation_method;
+struct Options: vw::GdalWriteOptions {
+  std::string input_file_name, output_file_name, camera_file_name, interpolation_method;
+  double output_nodata_value;
+  bool output_nodata_value_was_set;
+  Options(): output_nodata_value(-std::numeric_limits<float>::max()),
+             output_nodata_value_was_set(false) {}
+};
 
 template <class ImageT>
 class UndistortView: public ImageViewBase< UndistortView<ImageT> >{
@@ -69,17 +66,20 @@ class UndistortView: public ImageViewBase< UndistortView<ImageT> >{
   Vector2 m_offset;
   typename ImageT::pixel_type m_edge_extension_val;
   PinholeModel m_camera_model;
+  std::string m_interpolation_method;
   typedef typename ImageT::pixel_type PixelT;
 
 public:
   UndistortView(ImageT const& dist_img, int cols, int rows,
                 Vector2 const& offset,
 		typename ImageT::pixel_type const& edge_extension_val,
-                PinholeModel const& camera_model):
+                PinholeModel const& camera_model,
+                std::string const& interpolation_method):
     m_dist_img(dist_img), m_cols(cols), m_rows(rows),
     m_offset(offset),
     m_edge_extension_val(edge_extension_val),
-    m_camera_model(camera_model){}
+    m_camera_model(camera_model),
+    m_interpolation_method(interpolation_method) {}
 
   typedef PixelT pixel_type;
   typedef PixelT result_type;
@@ -102,16 +102,17 @@ public:
 
     ImageViewRef<pixel_type> interp_dist_img;
 
-    if (interpolation_method == "bilinear") 
+    if (m_interpolation_method == "bilinear") 
       interp_dist_img
         = interpolate(m_dist_img, BilinearInterpolation(),
                       ValueEdgeExtension<PixelT>(m_edge_extension_val));
-    else if (interpolation_method == "bicubic") 
+    else if (m_interpolation_method == "bicubic") 
       interp_dist_img
         = interpolate(m_dist_img, BicubicInterpolation(),
                       ValueEdgeExtension<PixelT>(m_edge_extension_val));
     else
-      vw_throw(NoImplErr() << "Unknown interpolation method: " << interpolation_method << "\n");
+      vw_throw(NoImplErr() << "Unknown interpolation method: " << m_interpolation_method
+               << "\n");
     
     const LensDistortion* lens_ptr = m_camera_model.lens_distortion();
     const double pitch = m_camera_model.pixel_pitch();
@@ -144,9 +145,10 @@ UndistortView<ImageT> undistort_image(ImageT const& dist_img,
                                       int cols, int rows,
                                       Vector2 const& offset,
 				      typename ImageT::pixel_type edge_extension_val, 
-                                      PinholeModel const& camera_model){
+                                      PinholeModel const& camera_model,
+                                      std::string const& interpolation_method) {
   return UndistortView<ImageT>(dist_img, cols, rows, offset, edge_extension_val,
-			       camera_model);
+                               camera_model, interpolation_method);
 }
 
 
@@ -154,16 +156,16 @@ UndistortView<ImageT> undistort_image(ImageT const& dist_img,
 /// - This should be moved somewhere else.
 /// - Could easily add the option to keep the image the same size.
 template <class PixelT>
-void do_work() {
+void do_work(Options const& opt) {
 
   // Load the input image
-  vw_out() << "Loading input image: " << input_file_name << "\n";
+  vw_out() << "Loading input image: " << opt.input_file_name << "\n";
   ImageView<PixelT> dist_img;
-  read_image(dist_img, input_file_name);
+  read_image(dist_img, opt.input_file_name);
 
   // Load the camera
-  vw_out() << "Loading camera model file: " << camera_file_name << "\n";
-  PinholeModel camera_model(camera_file_name);
+  vw_out() << "Loading camera model file: " << opt.camera_file_name << "\n";
+  PinholeModel camera_model(opt.camera_file_name);
   
   const int width_in  = dist_img.cols();
   const int height_in = dist_img.rows();
@@ -210,27 +212,26 @@ void do_work() {
   int rows = floor(output_area.height());
   vw_out() << "Output image size: " << cols << ' ' << rows << std::endl;
 
-  vw::GdalWriteOptions write_options;
   PixelT edge_extension_val = PixelT(0);
   
   bool has_georef = false;
   vw::GeoReference georef;
-  vw_out() << "Writing: " << output_file_name << std::endl;
+  vw_out() << "Writing: " << opt.output_file_name << std::endl;
   TerminalProgressCallback tpc("vw", "");
 
   if (!use_nodata) {
     double nodata = 0;
-    block_write_gdal_image(output_file_name,
+    block_write_gdal_image(opt.output_file_name,
 			   
 			   undistort_image(dist_img,  
 					   cols, rows,  
 					   offset,  
 					   edge_extension_val,
-					   camera_model
-					  ),
+					   camera_model,
+					   opt.interpolation_method),
 			   has_georef,  
 			   georef, use_nodata, nodata,  
-			   write_options, tpc);
+			   opt, tpc);
   }else{
 
     // Will use nodata on input and output
@@ -238,7 +239,7 @@ void do_work() {
     double input_nodata = -std::numeric_limits<double>::max();
     {
       // Read the no-data
-      DiskImageResourceGDAL rsrc(input_file_name);
+      DiskImageResourceGDAL rsrc(opt.input_file_name);
       has_input_nodata = rsrc.has_nodata_read();
       if (has_input_nodata) input_nodata = rsrc.nodata_read();
     }
@@ -250,9 +251,9 @@ void do_work() {
     else
       masked_dist_img = create_mask(dist_img, PixelT(input_nodata));
 
-    // output_nodata_value is a global var. If the user did not set an
-    // output nodata value, use the input.
-    if (!output_nodata_value_was_set) 
+    // If the user did not set an output nodata value, use the input.
+    double output_nodata_value = opt.output_nodata_value;
+    if (!opt.output_nodata_value_was_set)
       output_nodata_value = input_nodata;
 
     // If the pixel type is float, the output nodata must also be float
@@ -269,22 +270,22 @@ void do_work() {
 		      cols, rows,  
 		      offset,  
 		      masked_edge_extension_val,
-		      camera_model
-		     );
+		      camera_model,
+		      opt.interpolation_method);
 
     PixelT output_nodata_value_vec = PixelT(output_nodata_value);
-    block_write_gdal_image(output_file_name,
+    block_write_gdal_image(opt.output_file_name,
 			   apply_mask(masked_undist_img, output_nodata_value_vec),
 			   has_georef,  
 			   georef, use_nodata, output_nodata_value,  
-			   write_options, tpc);
+			   opt, tpc);
   }
   
   // Save the camera model for the undistorted image
   PinholeModel out_model = vw::strip_lens_distortion(camera_model);
   out_model.set_point_offset(out_model.point_offset() - offset*out_model.pixel_pitch());
   
-  std::string out_cam_path = fs::path(output_file_name).replace_extension(".tsai").string();
+  std::string out_cam_path = fs::path(opt.output_file_name).replace_extension(".tsai").string();
   vw_out() << "Writing: " << out_cam_path << std::endl;
   out_model.write(out_cam_path);
 
@@ -301,7 +302,7 @@ void do_work() {
     }
   }
 
-  std::string out_mat_path = fs::path(output_file_name).replace_extension(".txt").string();
+  std::string out_mat_path = fs::path(opt.output_file_name).replace_extension(".txt").string();
   vw_out() << "Writing: " << out_mat_path << std::endl;
   std::ofstream mh (out_mat_path.c_str());
   mh.precision(17);
@@ -320,35 +321,30 @@ void do_work() {
 } // End function do_work
 
 // Dispatch based on pixel format, always using float channels
-void do_work_all_channels(std::string const& input_file_name) {
+void do_work_all_channels(Options const& opt) {
 
-  ImageFormat fmt = vw::image_format(input_file_name);
-  try {
-    switch (fmt.pixel_format) {
-    case VW_PIXEL_GRAY:  do_work<PixelGray<float>>(); break;
-    case VW_PIXEL_GRAYA: do_work<PixelGrayA<float>>(); break;
-    case VW_PIXEL_RGB:   do_work<PixelRGB<float>>(); break;
-    default:             do_work<PixelRGBA<float>>(); break;
-    }
-  } catch (const Exception& e) {
-    std::cerr << "Error: " << e.what() << "\n";
+  ImageFormat fmt = vw::image_format(opt.input_file_name);
+  switch (fmt.pixel_format) {
+  case VW_PIXEL_GRAY:  do_work<PixelGray<float>>(opt); break;
+  case VW_PIXEL_GRAYA: do_work<PixelGrayA<float>>(opt); break;
+  case VW_PIXEL_RGB:   do_work<PixelRGB<float>>(opt); break;
+  default:             do_work<PixelRGBA<float>>(opt); break;
   }
 }
-    
-int undistortImageMain(int argc, char *argv[]) {
 
-  Options opt;
+void handle_arguments(int argc, char *argv[], Options& opt) {
+
   po::options_description general_options("Usage: undistort_image [options] <input image> <camera model> -o <output image>\n\nOptions");
   general_options.add_options()
-    ("input-file",    po::value<std::string>(&input_file_name), 
+    ("input-file",    po::value<std::string>(&opt.input_file_name), 
                       "Explicitly specify the input file")
-    ("camera-file",    po::value<std::string>(&camera_file_name), 
+    ("camera-file",    po::value<std::string>(&opt.camera_file_name), 
                       "Explicitly specify the camera file")
-    ("output-file,o", po::value<std::string>(&output_file_name), 
+    ("output-file,o", po::value<std::string>(&opt.output_file_name), 
      "Specify the output file")
-    ("output-nodata-value", po::value(&output_nodata_value)->default_value(-std::numeric_limits<float>::max()),
+    ("output-nodata-value", po::value(&opt.output_nodata_value)->default_value(-std::numeric_limits<float>::max()),
      "Set the output nodata value. Only applicable if the output is a single-channel image with pixels that are float or double.")
-    ("interpolation-method",  po::value<std::string>(&interpolation_method)->default_value("bilinear"), "Interpolation method. Options: bilinear, bicubic. Default: bilinear.");
+    ("interpolation-method",  po::value<std::string>(&opt.interpolation_method)->default_value("bilinear"), "Interpolation method. Options: bilinear, bicubic. Default: bilinear.");
 
   general_options.add(vw::GdalWriteOptionsDescription(opt));
   
@@ -361,40 +357,41 @@ int undistortImageMain(int argc, char *argv[]) {
     po::store(po::command_line_parser(argc, argv).options(general_options).positional(p).run(), vm);
     po::notify(vm);
   } catch (const po::error& e) {
-    vw_out() << "An error occurred while parsing command line arguments.\n";
-    vw_out() << "\t" << e.what() << "\n\n";
-    vw_out() << general_options;
-    return 1;
+    vw_throw(vw::ArgumentErr() << "Error parsing input:\n\t" << e.what() << "\n\n"
+             << general_options);
   }
 
   opt.setVwSettingsFromOpt();
-  
-  if(vm.count("help")) {
-    vw_out() << general_options << std::endl;
-    return 1;
-  }
-  if((vm.count("input-file") != 1) || (vm.count("camera-file") != 1)) {
-    vw_out() << "Error: Must specify exactly one image file and one camera file!" << std::endl;
-    vw_out() << general_options << std::endl;
-    return 1;
+
+  if (vm.count("help")) {
+    vw::vw_out() << general_options << "\n";
+    exit(0);
   }
 
-  output_nodata_value_was_set = vm.count("output-nodata-value");
+  if ((vm.count("input-file") != 1) || (vm.count("camera-file") != 1))
+    vw_throw(vw::ArgumentErr() << "Must specify exactly one image file and one camera file!\n\n"
+             << general_options);
 
-  if (input_file_name.empty() || camera_file_name.empty() || output_file_name.empty())
-    vw_throw(ArgumentErr() << "Not all inputs were specified.\n" << general_options << "\n");
+  opt.output_nodata_value_was_set = vm.count("output-nodata-value");
 
-  vw::create_out_dir(output_file_name);
-  do_work_all_channels(input_file_name);
-  
-  return 0;
+  if (opt.input_file_name.empty() || opt.camera_file_name.empty() ||
+      opt.output_file_name.empty())
+    vw_throw(vw::ArgumentErr() << "Not all inputs were specified.\n" << general_options << "\n");
+
+  if (opt.interpolation_method != "bilinear" && opt.interpolation_method != "bicubic")
+    vw_throw(vw::ArgumentErr() << "Unknown interpolation method: "
+             << opt.interpolation_method << ". Options: bilinear, bicubic.\n");
+
+  vw::create_out_dir(opt.output_file_name);
 }
 
 int main(int argc, char *argv[]) {
+
+  Options opt;
   try {
-    return undistortImageMain(argc, argv);
-  } catch (const vw::Exception& e) {
-    vw::vw_out() << "Error: " << e.what() << "\n";
-    return 1;
-  }
+    handle_arguments(argc, argv, opt);
+    do_work_all_channels(opt);
+  } VW_STANDARD_CATCHES;
+
+  return 0;
 }

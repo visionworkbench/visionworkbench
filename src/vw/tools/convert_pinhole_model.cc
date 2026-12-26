@@ -1,5 +1,5 @@
 // __BEGIN_LICENSE__
-//  Copyright (c) 2006-2013, United States Government as represented by the
+//  Copyright (c) 2006-2026, United States Government as represented by the
 //  Administrator of the National Aeronautics and Space Administration. All
 //  rights reserved.
 //
@@ -32,6 +32,7 @@
 #include <vw/FileIO/GdalWriteOptions.h>
 #include <vw/FileIO/GdalWriteOptionsDesc.h>
 #include <vw/FileIO/FileUtils.h>
+#include <vw/tools/Common.h>
 
 #include <iostream>
 
@@ -43,41 +44,41 @@ namespace po = boost::program_options;
 
 using namespace vw;
 
-// TODO(oalexan1): Make all options below use the Options structure
-struct Options: vw::GdalWriteOptions {};
-
-int main(int argc, char *argv[]) {
-
+struct Options: vw::GdalWriteOptions {
   std::string image_file_name, output_file_name, output_model_type, camera_file_name;
-  int sample_spacing = 0, rpc_degree = 0;
-  double camera_to_ground_dist = 0.0, penalty_weight = 0.0;
-  Vector2 image_size;
+  int sample_spacing, rpc_degree;
+  double camera_to_ground_dist, penalty_weight;
+  vw::Vector2 image_size;
   std::string image_size_str;
+  Options(): sample_spacing(0), rpc_degree(0), camera_to_ground_dist(0.0),
+             penalty_weight(0.0) {}
+};
 
-  Options opt;
+void handle_arguments(int argc, char *argv[], Options& opt) {
+
   po::options_description general_options
   ("Usage: convert_pinhole_model [options] <input image> <camera model> ""\n\nOptions");
   general_options.add_options()
-    ("input-file", po::value<std::string>(&image_file_name), 
+    ("input-file", po::value<std::string>(&opt.image_file_name), 
      "Explicitly specify the input file.")
-    ("camera-file", po::value<std::string>(&camera_file_name), 
+    ("camera-file", po::value<std::string>(&opt.camera_file_name), 
      "Explicitly specify the camera file.")
-    ("sample-spacing", po::value(&sample_spacing)->default_value(0),    
+    ("sample-spacing", po::value(&opt.sample_spacing)->default_value(0),    
      "Pick one out of this many consecutive pixels to sample. if not specified, it will "
      "be auto-computed.")
-    ("output-type", po::value<std::string>(&output_model_type)->default_value("TsaiLensDistortion"), 
+    ("output-type", po::value<std::string>(&opt.output_model_type)->default_value("TsaiLensDistortion"), 
      "The output model type. Options: TsaiLensDistortion, BrownConradyDistortion, RPC.")
-    ("rpc-degree", po::value(&rpc_degree)->default_value(3),
+    ("rpc-degree", po::value(&opt.rpc_degree)->default_value(3),
      "The degree of the polynomials, if the output distortion model is RPC.")
-    ("penalty-weight", po::value(&penalty_weight)->default_value(0.0),
+    ("penalty-weight", po::value(&opt.penalty_weight)->default_value(0.0),
      "Penalty weight to use to keep higher-order RPC coefficients small. Higher penalty weight results in smaller such coefficients.")
-    ("camera-to-ground-dist", po::value(&camera_to_ground_dist)->default_value(0),    
+    ("camera-to-ground-dist", po::value(&opt.camera_to_ground_dist)->default_value(0),    
      "The distance from the camera to the ground, in meters. This is necessary to convert an optical bar model to pinhole.")
     ("output-file,o", 
-     po::value<std::string>(&output_file_name)->default_value("output.tsai"), 
+     po::value<std::string>(&opt.output_file_name)->default_value("output.tsai"), 
      "Specify the output file. It is expected to have the .tsai extension.")
     ("image-size",
-     po::value(&image_size_str)->default_value(""),
+     po::value(&opt.image_size_str)->default_value(""),
      "Image width and height, specified as two numbers in quotes and separated by a "
      "space, unless the input image file is provided.");
 
@@ -92,135 +93,128 @@ int main(int argc, char *argv[]) {
     po::store(po::command_line_parser(argc, argv).options(general_options).positional(p).run(), vm);
     po::notify(vm);
   } catch (const po::error& e) {
-    vw_out() << "An error occurred while parsing command line arguments.\n";
-    vw_out() << "\t" << e.what() << "\n\n";
-    vw_out() << general_options;
-    return 1;
+    vw_throw(vw::ArgumentErr() << "Error parsing input:\n\t" << e.what() << "\n\n"
+             << general_options);
   }
 
   if (vm.count("help")) {
-    vw_out() << general_options << std::endl;
-    return 1;
+    vw::vw_out() << general_options << "\n";
+    exit(0);
   }
 
   // This must happen after the options are parsed
   opt.setVwSettingsFromOpt();
-  create_out_dir(output_file_name);
+  create_out_dir(opt.output_file_name);
 
   // Parse the image size from a string
-  if (image_size_str != "") {
-    std::istringstream iss(image_size_str);
-    if (! (iss >> image_size[0] >> image_size[1])) {
-      vw_out() << "Could not parse correctly the image size. "
-               << "The image dimensions must be in quotes.\n";
-      return 1;
-    }
+  if (opt.image_size_str != "") {
+    std::istringstream iss(opt.image_size_str);
+    if (!(iss >> opt.image_size[0] >> opt.image_size[1]))
+      vw_throw(vw::ArgumentErr() << "Could not parse correctly the image size. "
+               << "The image dimensions must be in quotes.\n");
   }
-  
+
   // Check if the image dimensions were specified
-  if (image_size[0] && image_size[1] > 0) {
+  if (opt.image_size[0] && opt.image_size[1] > 0) {
 
     // If the image size is specified, just the camera must be specified
-    if (camera_file_name != "") {
-      vw_out() << "If the image size is provided, the input image file must not be specified.\n";
-      return 1;
-    }
+    if (opt.camera_file_name != "")
+      vw_throw(vw::ArgumentErr()
+               << "If the image size is provided, the input image file must not be "
+               << "specified.\n");
 
     // If only the camera is specified, it will populate the image file field, as that's the
     // first one.
-    if (image_file_name == "") {
-      vw_out() << "The input camera file is not specified.\n";
-      return 1;
-    } else {
-      camera_file_name = image_file_name;
-      image_file_name = "";
-    }
-    
+    if (opt.image_file_name == "")
+      vw_throw(vw::ArgumentErr() << "The input camera file is not specified.\n");
+    opt.camera_file_name = opt.image_file_name;
+    opt.image_file_name = "";
+
   } else {
     // Must specify both the image and camera
-    if ((vm.count("input-file") != 1) || (vm.count("camera-file") != 1)) {
-      vw_out() << "Error: Must specify exactly one image file and one camera file. "
-               << "At least provide the image size via the provided option "
-               << "if not the image itself." << std::endl;
-      vw_out() << general_options << std::endl;
-      return 1;
-    }
-  }
-  
-  if (rpc_degree <= 0) {
-    vw_out() << "Error: The RPC degree must be positive." << std::endl;
-    vw_out() << general_options << std::endl;
-    return 1;
+    if ((vm.count("input-file") != 1) || (vm.count("camera-file") != 1))
+      vw_throw(vw::ArgumentErr() << "Must specify exactly one image file and one camera "
+               << "file. At least provide the image size via the provided option "
+               << "if not the image itself.\n\n" << general_options);
   }
 
-  if (penalty_weight < 0.0) {
-    vw_out() << "Error: The penalty weight must be non-negative." << std::endl;
-    vw_out() << general_options << std::endl;
-    return 1;
-  }
+  if (opt.rpc_degree <= 0)
+    vw_throw(vw::ArgumentErr() << "The RPC degree must be positive.\n\n"
+             << general_options);
 
-  if (penalty_weight > 0.0 && output_model_type != "RPC")
+  if (opt.penalty_weight < 0.0)
+    vw_throw(vw::ArgumentErr() << "The penalty weight must be non-negative.\n\n"
+             << general_options);
+
+  if (opt.penalty_weight > 0.0 && opt.output_model_type != "RPC")
     vw_out() << "Warning: Penalty weight is only used when the output model is RPC.\n";
+}
 
+// Fit a pinhole model to the input camera and write it
+void convertModel(Options& opt) {
+
+  // Get the size of the input image, unless the dimensions were already specified
+  if (opt.image_size[0] <= 0 || opt.image_size[1] <= 0) {
+    boost::shared_ptr<vw::DiskImageResource> image_in
+      (vw::DiskImageResource::open(opt.image_file_name));
+    opt.image_size = vw::Vector2(image_in->format().cols, image_in->format().rows);
+  }
+
+  vw_out() << "Image width and height: " << opt.image_size[0] << ' '
+           << opt.image_size[1] << "\n";
+  if (opt.sample_spacing <= 0) {
+    opt.sample_spacing = auto_compute_sample_spacing(opt.image_size);
+    vw_out() << "Sample the image by picking one in every "
+             << opt.sample_spacing << " pixels.\n";
+  }
+
+  // Here we will accept an optical bar model too, then in_model
+  // will be a pointer to either that or to pinhole.
+  vw_out() << "Loading camera model file: " << opt.camera_file_name.c_str() << "\n";
+  CameraModel * in_model = nullptr;
+  OpticalBarModel opb;
+  PinholeModel    pin;
+  bool success = false;
   try {
-    // Get the size of the input image, unless the dimensions were already specified
-    if (image_size[0] <= 0 || image_size[1] <= 0) {
-      boost::shared_ptr<vw::DiskImageResource> image_in
-        (vw::DiskImageResource::open(image_file_name));
-      image_size = vw::Vector2(image_in->format().cols, image_in->format().rows);
-    }
+    pin.read(opt.camera_file_name);
+    in_model = &pin;
+    success = true;
+    vw_out() << "Read a Pinhole camera model.\n";
+  } catch (...) {}
 
-    vw_out() << "Image width and height: " << image_size[0] << ' ' << image_size[1] << "\n";
-    if (sample_spacing <= 0) {
-      sample_spacing = auto_compute_sample_spacing(image_size);
-      vw_out() << "Sample the image by picking one in every " 
-               << sample_spacing << " pixels.\n";
-    }
-     
-    // Here we will accept an optical bar model too, then in_model
-    // will be a pointer to either that or to pinhole.
-    vw_out() << "Loading camera model file: " << camera_file_name.c_str() << "\n";
-    CameraModel * in_model;
-    OpticalBarModel opb;
-    PinholeModel    pin;
-    bool success = false;
-    try{
-      pin.read(camera_file_name);
-      in_model = &pin;
+  if (!success) {
+    try {
+      opb.read(opt.camera_file_name);
+      in_model = &opb;
       success = true;
-      vw_out() << "Read a Pinhole camera model.\n";
-    }catch(...){}
-
-    if (!success) {
-      try {
-        opb.read(camera_file_name);
-        in_model = &opb;
-        success = true;
-        vw_out() << "Read an OpticalBarModel camera.\n";
-        if (camera_to_ground_dist <= 0) {
-          vw_out() << "Must set the camera to ground distance "
-                   << "if the input is an optical bar model.\n";
-          return 1;
-        }
-      } catch(...){}
-    }
-    
-    if (!success) 
-      vw_throw(ArgumentErr() << "Could not read the camera model.\n");
-    
-    bool force_conversion = true;
-    PinholeModel out_model 
-      = fitPinholeModel(in_model, image_size, output_model_type,
-                        force_conversion,
-                        sample_spacing, rpc_degree, camera_to_ground_dist,
-                        penalty_weight);
-
-    vw_out() << "Writing output model: " << output_file_name.c_str() << "\n";
-    out_model.write(output_file_name);
+      vw_out() << "Read an OpticalBarModel camera.\n";
+    } catch (...) {}
+    if (success && opt.camera_to_ground_dist <= 0)
+      vw_throw(vw::ArgumentErr() << "Must set the camera to ground distance "
+               << "if the input is an optical bar model.\n");
   }
-  catch (const Exception& e) {
-    vw_out() << "Error: " << e.what() << std::endl;
-  }
+
+  if (!success)
+    vw_throw(ArgumentErr() << "Could not read the camera model.\n");
+
+  bool force_conversion = true;
+  PinholeModel out_model
+    = fitPinholeModel(in_model, opt.image_size, opt.output_model_type,
+                      force_conversion,
+                      opt.sample_spacing, opt.rpc_degree, opt.camera_to_ground_dist,
+                      opt.penalty_weight);
+
+  vw_out() << "Writing output model: " << opt.output_file_name.c_str() << "\n";
+  out_model.write(opt.output_file_name);
+}
+
+int main(int argc, char *argv[]) {
+
+  Options opt;
+  try {
+    handle_arguments(argc, argv, opt);
+    convertModel(opt);
+  } VW_STANDARD_CATCHES;
 
   return 0;
 }
