@@ -896,6 +896,33 @@ Vector2 GeoReference::point_to_lonlat(Vector2 const& loc) const {
   return Vector2(x, y);
 }
 
+// Batched point_to_lonlat. Same math per point as the scalar version, but one
+// PROJ call for the whole vector, which is much faster (the per-call overhead
+// dominates otherwise).
+void GeoReference::point_to_lonlat(std::vector<Vector2>& points,
+                                   std::vector<char>& ok) const {
+
+  size_t n = points.size();
+  ok.assign(n, 1);
+
+  if (!m_is_projected || n == 0)
+    return; // identity, or nothing to do
+
+  if (!m_proj_context.is_initialized())
+    vw::vw_throw(vw::ArgumentErr() << "Attempted to project without a valid transform.\n");
+
+  std::vector<double> x(n), y(n);
+  std::vector<int> good(n, 1);
+  for (size_t i = 0; i < n; i++) { x[i] = points[i][0]; y[i] = points[i][1]; }
+
+  m_proj_context.m_proj_to_lonlat->Transform(n, &x[0], &y[0], nullptr, &good[0]);
+
+  for (size_t i = 0; i < n; i++) {
+    if (good[i]) points[i] = Vector2(x[i], y[i]);
+    else         ok[i] = 0;
+  }
+}
+
 /// Given a position in geographic coordinates (lon,lat), compute
 /// the location in the projected coordinate system.
 Vector2 GeoReference::lonlat_to_point(Vector2 lon_lat) const {
