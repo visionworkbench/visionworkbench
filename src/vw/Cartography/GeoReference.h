@@ -265,6 +265,12 @@ namespace vw {
     /// that point in unprojected (Geographic) coordinates (lon,lat).
     Vector2 point_to_lonlat(Vector2 const& loc) const;
 
+    /// Batched point_to_lonlat: transform n projected points in place, in one
+    /// PROJ call. A point that transforms gets the same value as from calling
+    /// point_to_lonlat for it. ok[i] is set false if point i failed to
+    /// transform (treat as invalid), which is when the scalar version throws.
+    void point_to_lonlat(std::vector<Vector2>& points, std::vector<char>& ok) const;
+
     /// Given a position in geographic coordinates (lon,lat), compute
     /// the location in the projected coordinate system.
     Vector2 lonlat_to_point(Vector2 lon_lat) const;

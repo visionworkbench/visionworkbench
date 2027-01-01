@@ -33,6 +33,7 @@
 // Boost
 #include <boost/algorithm/string.hpp>
 
+#include <algorithm>
 #include <set>
 
 // TODO(oalexan1): Wipe all mention of proj4_str.
@@ -894,6 +895,39 @@ Vector2 GeoReference::point_to_lonlat(Vector2 const& loc) const {
     vw::vw_throw(vw::ArgumentErr() << "Failed to project point.\n");
   
   return Vector2(x, y);
+}
+
+// Batched point_to_lonlat. Same math per point as the scalar version, but one
+// PROJ call for the whole vector, which is much faster (the per-call overhead
+// dominates otherwise).
+void GeoReference::point_to_lonlat(std::vector<Vector2>& points,
+                                   std::vector<char>& ok) const {
+
+  size_t n = points.size();
+  ok.assign(n, 1);
+
+  if (!m_is_projected || n == 0)
+    return; // identity, or nothing to do
+
+  if (!m_proj_context.is_initialized())
+    vw::vw_throw(vw::ArgumentErr() << "Attempted to project without a valid transform.\n");
+
+  std::vector<double> x(n), y(n);
+  std::vector<int> good(n, 1);
+  for (size_t i = 0; i < n; i++) { x[i] = points[i][0]; y[i] = points[i][1]; }
+
+  // The GDAL call takes the count as an int, so go in chunks that fit in one
+  const size_t max_chunk = size_t(1) << 30;
+  for (size_t beg = 0; beg < n; beg += max_chunk) {
+    int len = int(std::min(max_chunk, n - beg));
+    m_proj_context.m_proj_to_lonlat->Transform(len, &x[beg], &y[beg], nullptr,
+                                               &good[beg]);
+  }
+
+  for (size_t i = 0; i < n; i++) {
+    if (good[i]) points[i] = Vector2(x[i], y[i]);
+    else         ok[i] = 0;
+  }
 }
 
 /// Given a position in geographic coordinates (lon,lat), compute

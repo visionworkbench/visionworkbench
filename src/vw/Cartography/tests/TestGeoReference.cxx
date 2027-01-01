@@ -229,6 +229,84 @@ TEST(GeoReference, UTM_to_LonLat) {
 
 }
 
+// The batched point_to_lonlat and lonlat_to_point must give the same values
+// as the scalar versions. The batched point_to_lonlat must flag the points
+// for which the scalar version throws.
+TEST(GeoReference, BatchedLonLat) {
+
+  Datum d("WGS84");
+  Matrix3x3 affine;
+  affine(0,0) = 1.0;
+  affine(1,1) = 1.0;
+  affine(2,2) = 1.0;
+
+  // UTM, polar stereographic, and geographic. The last point of each set is
+  // far outside the map. It does not convert for UTM. The batched and scalar
+  // functions must agree on whether a point converts.
+  std::vector<std::string> projs;
+  projs.push_back("+proj=utm +zone=13 +units=m");
+  projs.push_back("+proj=stere +lat_0=90 +lat_ts=70 +lon_0=-45 +k=1 +x_0=0 +y_0=0 +units=m");
+  projs.push_back("+proj=longlat");
+  std::vector<Vector2> beg, step;
+  beg.push_back(Vector2(250000, 3.5e6)); step.push_back(Vector2(1234.567, 2345.678));
+  beg.push_back(Vector2(-2.1e6, -2.3e6)); step.push_back(Vector2(11111.1, 12345.6));
+  beg.push_back(Vector2(-170, -80)); step.push_back(Vector2(0.7, 0.3));
+
+  for (size_t p = 0; p < projs.size(); p++) {
+    GeoReference georef(d, affine);
+    georef.set_proj4_projection_str(projs[p]);
+
+    std::vector<Vector2> points;
+    for (int i = 0; i < 400; i++)
+      points.push_back(beg[p] + elem_prod(step[p], Vector2(i, (7 * i) % 400)));
+    points.push_back(Vector2(1e30, -1e30));
+
+    // Projected points to lon-lat
+    std::vector<Vector2> lonlat = points;
+    std::vector<char> ok;
+    georef.point_to_lonlat(lonlat, ok);
+    ASSERT_EQ(points.size(), ok.size());
+    int num_good = 0;
+    for (size_t i = 0; i < points.size(); i++) {
+      bool scalar_ok = true;
+      Vector2 ll;
+      try {
+        ll = georef.point_to_lonlat(points[i]);
+      } catch (...) {
+        scalar_ok = false;
+      }
+      EXPECT_EQ(scalar_ok, bool(ok[i])) << projs[p] << " point " << i;
+      if (!scalar_ok || !ok[i])
+        continue;
+      EXPECT_EQ(ll[0], lonlat[i][0]) << projs[p] << " point " << i;
+      EXPECT_EQ(ll[1], lonlat[i][1]) << projs[p] << " point " << i;
+      num_good++;
+    }
+    EXPECT_GE(num_good, 400);
+    if (p == 0)
+      EXPECT_FALSE(bool(ok.back())) << projs[p];
+
+    // And back
+    std::vector<Vector2> back = lonlat;
+    back.resize(400);
+    georef.lonlat_to_point(back, ok);
+    for (size_t i = 0; i < back.size(); i++) {
+      ASSERT_TRUE(ok[i]);
+      Vector2 pt = georef.lonlat_to_point(lonlat[i]);
+      EXPECT_EQ(pt[0], back[i][0]) << projs[p] << " point " << i;
+      EXPECT_EQ(pt[1], back[i][1]) << projs[p] << " point " << i;
+    }
+  }
+
+  // No points
+  GeoReference georef(d, affine);
+  georef.set_proj4_projection_str(projs[0]);
+  std::vector<Vector2> none;
+  std::vector<char> ok(3, 1);
+  georef.point_to_lonlat(none, ok);
+  EXPECT_TRUE(ok.empty());
+}
+
 TEST(GeoReference, LonLat_to_UTM) {
 
   // Set up a UTM object. The "within-zone" part can be constant.
