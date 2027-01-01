@@ -33,6 +33,7 @@
 // Boost
 #include <boost/algorithm/string.hpp>
 
+#include <algorithm>
 #include <set>
 
 // TODO(oalexan1): Wipe all mention of proj4_str.
@@ -915,7 +916,13 @@ void GeoReference::point_to_lonlat(std::vector<Vector2>& points,
   std::vector<int> good(n, 1);
   for (size_t i = 0; i < n; i++) { x[i] = points[i][0]; y[i] = points[i][1]; }
 
-  m_proj_context.m_proj_to_lonlat->Transform(n, &x[0], &y[0], nullptr, &good[0]);
+  // The GDAL call takes the count as an int, so go in chunks that fit in one
+  const size_t max_chunk = size_t(1) << 30;
+  for (size_t beg = 0; beg < n; beg += max_chunk) {
+    int len = int(std::min(max_chunk, n - beg));
+    m_proj_context.m_proj_to_lonlat->Transform(len, &x[beg], &y[beg], nullptr,
+                                               &good[beg]);
+  }
 
   for (size_t i = 0; i < n; i++) {
     if (good[i]) points[i] = Vector2(x[i], y[i]);
